@@ -1,0 +1,21 @@
+{
+  "action": "Capture the missing native engine at all seven sample times.",
+  "category": "missing_input",
+  "engines": {
+    "godot": {
+      "issues": [],
+      "status": "pass"
+    },
+    "unity": {
+      "reason": "licensed_unity_editor_not_configured",
+      "status": "blocked"
+    }
+  },
+  "failing_samples": [],
+  "ir_digest": "b79727ae5cdac61455cb23eff6b4b5b10554e38d8199aae138a351d17b939094",
+  "status": "blocked",
+  "trials": [],
+  "worst_metric": null,
+  "worst_ms": null,
+  "worst_score": null
+}

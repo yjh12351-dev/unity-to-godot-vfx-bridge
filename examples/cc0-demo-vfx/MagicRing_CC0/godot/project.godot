@@ -1,0 +1,11 @@
+config_version=5
+[application]
+config/name="BridgeDemo"
+run/main_scene="res://effect.tscn"
+config/features=PackedStringArray("4.4", "Forward Plus")
+[display]
+window/size/viewport_width=512
+window/size/viewport_height=512
+window/stretch/mode="viewport"
+[rendering]
+renderer/rendering_method="forward_plus"

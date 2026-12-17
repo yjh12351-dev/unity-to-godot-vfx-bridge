@@ -1,0 +1,448 @@
+"""Emit an editable Godot 4 particle scene from a validated, staged IR bundle."""
+from __future__ import annotations
+
+from graphlib import TopologicalSorter
+import math
+from pathlib import Path
+import posixpath
+import re
+
+import numpy as np
+
+from core.transforms import curve, euler_zxy, motion_at, quat_matrix
+
+HERE = Path(__file__).parent
+ZERO = (0, 0, 0)
+EVENT = {'birth': (4, 'start'), 'death': (2, 'end'), 'collision': (3, 'collision')}
+BLEND = {'alpha': 'blend_mix', 'add': 'blend_add', 'premultiplied': 'blend_premul_alpha', 'multiply': 'blend_mul'}
+ALIGN = {'local': 0, 'view': 1, 'velocity': 2, 'vertical': 3, 'horizontal': 4, 'world': 5, 'facing': 6}
+
+
+def _num(x):
+    if isinstance(x, int):
+        return str(x)
+    if not math.isfinite(x):
+        raise ValueError('Non-finite particle parameter')
+    return format(x, '.9g')
+
+
+def _values(items):
+    return ', '.join(map(_num, items))
+
+
+def _v(items):
+    return f'Vector{len(items)}({_values(items)})'
+
+
+def _constant(value):
+    return [(0, value), (1, value)]
+
+
+def _block(header, props):
+    lines = [header]
+    for name, value in props.items():
+        if isinstance(value, bool):
+            value = str(value).lower()
+        elif not isinstance(value, str):
+            value = _num(value)
+        lines.append(f'{name} = {value}')
+    return '\n'.join(lines)
+
+
+class _Scene:
+    def __init__(self, bundle, resources):
+        self.bundle = bundle
+        self.assets = {a['id']: a for a in resources}
+        self.external = {}
+        self.resources = []
+        self.nodes = ['[node name="Effect" type="Node3D"]']
+
+    def ext(self, kind, uri, content=None):
+        if uri not in self.external:
+            path = self.bundle / uri
+            if not re.fullmatch(r'[a-zA-Z0-9_./-]+', uri) or '..' in uri.split('/') or not path.resolve().is_relative_to(self.bundle.resolve()):
+                raise ValueError('Unsafe emitter dependency')
+            if content is not None:
+                path.write_text(content, encoding='utf8', newline='\n')
+            if not path.is_file():
+                raise ValueError('Missing emitter dependency')
+            self.external[uri] = (kind, str(len(self.external) + 1))
+        return f'ExtResource("{self.external[uri][1]}")'
+
+    def sub(self, kind, **props):
+        key = f'{kind}_{len(self.resources) + 1}'
+        self.resources.append(_block(f'[sub_resource type="{kind}" id="{key}"]', props))
+        return f'SubResource("{key}")'
+
+    def write(self):
+        steps = len(self.external) + len(self.resources) + 1
+        blocks = [f'[gd_scene load_steps={steps} format=3]']
+        blocks.extend(f'[ext_resource type="{kind}" path="{uri}" id="{key}"]'
+                      for uri, (kind, key) in self.external.items())
+        (self.bundle / 'effect.tscn').write_text('\n\n'.join(blocks + self.resources + self.nodes) + '\n',
+                                                encoding='utf8', newline='\n')
+
+    def curve(self, keys):
+        # Godot stores separate left and right slopes even in linear tangent mode.
+        slopes = [(b-a)/(u-t) for (t, a), (u, b) in zip(keys, keys[1:])]
+        data = [f'{_v(point)}, {float(left)!r}, {float(right)!r}, 1, 1'
+                for point, left, right in zip(keys, [0, *slopes], [*slopes, 0])]
+        values = [v for t, v in keys]
+        limits = ', '.join(repr(float(x)) for x in [min(0, *values), max(1, *values), 0, 1])
+        return self.sub('Curve', _limits=f'[{limits}]', _data='[' + ', '.join(data) + ']', point_count=len(keys))
+
+    def texture(self, keys):
+        return self.sub('CurveTexture', curve=self.curve(keys))
+
+    def xyz(self, keys):
+        return self.sub('CurveXYZTexture', **{'curve_' + axis: self.curve(k) for axis, k in zip('xyz', keys)})
+
+    def gradient(self, app):
+        rgb = app.get('color_keys', [(0, 1, 1, 1), (1, 1, 1, 1)])
+        times = sorted({k[0] for k in (*rgb, *app['opacity'])})
+        colors = []
+        for t in times:
+            for axis, base in enumerate(app['color_linear'], 1):
+                colors.append(base * curve([(k[0], k[axis]) for k in rgb], t))
+            colors.append(curve(app['opacity'], t))
+        grad = self.sub('Gradient', offsets=f'PackedFloat32Array({_values(times)})',
+                        colors=f'PackedColorArray({_values(colors)})')
+        return self.sub('GradientTexture1D', gradient=grad, width=256, use_hdr=True)
+
+    def points(self, array):
+        data = ', '.join(map(str, np.asarray(array, dtype='<f4').tobytes()))
+        image = self.sub('Image', data='{"data": PackedByteArray(' + data + '), "format": "RGBFloat", '
+                         '"height": 1, "mipmaps": false, "width": ' + str(len(array)) + '}')
+        return self.sub('ImageTexture', image=image)
+
+
+def _shape(scene, sh, p, note):
+    kind, radius = sh['kind'], sh['radius_m']
+    rotation = euler_zxy(sh.get('rotation_deg', ZERO))
+    forward = sh.get('forward_z', 1)
+    p.update(emission_shape=0, emission_shape_offset=_v(sh.get('offset_m', ZERO)),
+             direction=_v(rotation @ [0, 0, forward]), spread=0)
+    if kind == 'point':
+        return
+    if kind in ('box', 'edge'):
+        half = np.array(sh.get('box_size_m', [1]*3)) / 2 if kind == 'box' else [radius, 0, 0]
+        p.update(emission_shape=3, emission_box_extents=_v(abs(rotation) @ half))
+        if kind == 'edge':
+            p['direction'] = _v(rotation @ [0, 1, 0])
+        if any(sh.get('rotation_deg', ZERO)):
+            note('Rotated box or edge uses its local bounding box for spawning')
+    elif kind == 'sphere' and sh['arc_deg'] == 360 and sh.get('radius_thickness', 0) in (0, 1) and radius:
+        p.update(emission_shape=1 if sh.get('radius_thickness') else 2, emission_sphere_radius=radius, spread=180)
+        note('Sphere velocity uses a full spread independent of the spawn radius')
+    else:
+        # Directed points preserve the correlation between position and initial velocity.
+        n = 256
+        rng = np.random.default_rng(0)
+        phi = np.arange(n) * math.radians(sh['arc_deg']) / n
+        xy = np.stack([np.cos(phi), np.sin(phi), np.zeros(n)], axis=1)
+        inner = 1 - sh.get('radius_thickness', 0)
+        if kind in ('sphere', 'hemisphere'):
+            z = rng.uniform(-1 if kind == 'sphere' else 0, 1, n) * forward
+            normals = xy * np.sqrt(1-z*z)[:, None]
+            normals[:, 2] = z
+            points = normals * radius * np.cbrt(rng.uniform(inner**3, 1, n))[:, None]
+        else:
+            a = math.radians(sh['angle_deg']) if kind == 'cone' else math.pi / 2
+            normals = xy * math.sin(a) + [0, 0, forward * math.cos(a)]
+            points = xy * radius * np.sqrt(rng.uniform(inner**2, 1, n))[:, None]
+        p.update(emission_shape=5, direction=_v([0, 0, 1]), emission_point_count=n,
+                 emission_point_texture=scene.points(points @ rotation.T),
+                 emission_normal_texture=scene.points(normals @ rotation.T))
+        note(f'{kind} samples 256 directed spawn points with native random selection')
+    if sh['mode'] != 'random' or 'speed_curve' in sh:
+        note('Phase, spacing and traversal speed use random native spawn order')
+
+
+def _motion(scene, layer, rotation, local, p, note):
+    m = layer.get('motion', {})
+    curves = m.get('curves', {})
+    times = sorted({0, 1} | {t for keys in curves.values() for t, _ in keys})
+    samples = [motion_at(layer, t, rotation) for t in times]
+    # Gravity acts directly in simulation space. Animated velocity uses emitter axes.
+    acceleration = np.array([s['acceleration_mps2'] for s in samples])
+    if local:
+        acceleration = acceleration @ rotation
+    if any(k == 'gravity' or k.startswith('force_') for k in curves):
+        note('Gravity and force curves use their lifetime-weighted mean acceleration')
+    p['gravity'] = _v(np.diff(times) @ ((acceleration[:-1] + acceleration[1:]) * .5))
+    for key, prop, factor in [('linear_mps', 'directional', 1), ('orbital_rad_s', 'orbit', 1/math.tau)]:
+        data = np.array([s[key] for s in samples]) @ rotation * factor
+        if data.any():
+            p[prop + '_velocity_curve'] = scene.xyz([list(zip(times, col)) for col in data.T])
+            p[prop + '_velocity_min'] = p[prop + '_velocity_max'] = 1
+            if prop == 'orbit':
+                note('Orbit uses Godot per-axis turns and native pivot integration')
+    if 'orbital_offset_m' in m:
+        offset = np.array(m['orbital_offset_m'])
+        p['velocity_pivot'] = _v(rotation.T @ offset if m.get('velocity_space') == 'world' else offset)
+    if 'radial' in curves:
+        p['radial_velocity_curve'] = scene.texture(curves['radial'])
+    p['radial_velocity_min'] = p['radial_velocity_max'] = 1 if 'radial' in curves else m.get('radial_mps', 0)
+    if 'limit' in curves or 'limit_mps' in m:
+        if m.get('dampen', 1) > 0:
+            p['velocity_limit_curve'] = scene.texture(curves.get('limit', _constant(m.get('limit_mps', 0))))
+        if 0 < m.get('dampen', 1) < 1:
+            note('Velocity limit uses the native speed clamp without fractional dampening')
+    if m.get('drag'):
+        p['damping_min'] = p['damping_max'] = m['drag']
+        note('Drag uses native speed damping')
+    strength = max(map(abs, m.get('noise_strength', ZERO)))
+    if strength or 'noise' in curves:
+        noise = curves.get('noise', _constant(strength))
+        peak = max(max(abs(v) for _, v in noise), 1e-6)
+        p.update(turbulence_enabled=True, turbulence_noise_strength=peak,
+                 turbulence_noise_scale=m.get('noise_frequency', 1),
+                 turbulence_noise_speed=_v([m.get('noise_scroll', 0)]*3), turbulence_noise_speed_random=0,
+                 turbulence_influence_min=1, turbulence_influence_max=1,
+                 turbulence_influence_over_life=scene.texture([(t, abs(v)/peak) for t, v in noise]))
+        note('Noise uses isotropic Godot turbulence with peak axis strength')
+    initial = layer['initial_euler_deg']
+    angular = np.degrees(np.array([s['angular_rad_s'] for s in samples]) @ rotation)
+    if layer['renderer']['kind'] == 'mesh' or layer['renderer'].get('alignment') == 'local':
+        p.update(use_rotation_3d=True, rotation_3d_min=_v(initial), rotation_3d_max=_v(initial))
+        if angular.any():
+            p['use_rotation_velocity_3d'] = True
+            p['rotation_velocity_3d_min'] = p['rotation_velocity_3d_max'] = _v([1]*3)
+            p['rotation_velocity_3d_curve'] = scene.xyz([list(zip(times, col)) for col in angular.T])
+    else:
+        p['angle_min'] = p['angle_max'] = initial[2]
+        if any(initial[:2]) or np.any(abs(angular[:, :2]) > 1e-7):
+            note('Billboard spin uses the Z component only')
+        if 'angular_z' in curves:
+            p['angular_velocity_curve'] = scene.texture(list(zip(times, angular[:, 2])))
+            p['angular_velocity_min'] = p['angular_velocity_max'] = 1
+        else:
+            p['angular_velocity_min'] = p['angular_velocity_max'] = angular[0, 2]
+
+
+def _process(scene, layer, rotation, local, link, note):
+    e, a, r = layer['emission'], layer['appearance'], layer['renderer']
+    p = dict(particle_flag_inherit_emitter_scale=not local,
+             initial_velocity_min=e.get('speed_min_mps', e['speed_mps']), initial_velocity_max=e['speed_mps'],
+             lifetime_randomness=1-e.get('lifetime_min_s', e['lifetime_s'])/e['lifetime_s'],
+             color_ramp=scene.gradient(a), scale_curve=scene.texture(a['size']))
+    _shape(scene, layer['shape'], p, note)
+    _motion(scene, layer, rotation, local, p, note)
+    width, height = a['size_m']
+    if 'size_min_m' in a:
+        x, y = a['size_min_m']
+        if math.isclose(x/width, y/height):
+            p.update(scale_min=x/width, scale_max=1)
+        else:
+            p.update(use_scale_3d=True, scale_3d_min=_v([x/width, y/height, x/width]), scale_3d_max=_v([1]*3))
+    if r['kind'] == 'stretched' or r.get('alignment') == 'velocity' or layer['shape']['align_to_direction']:
+        p['particle_flag_align_y'] = True
+        if layer['shape']['align_to_direction']:
+            note('Direction alignment follows current velocity on local Y')
+    if r['kind'] == 'stretched':
+        speed = max(abs(e['speed_mps']), abs(e.get('speed_min_mps', 0)), 1) + e['lifetime_s'] * 10
+        length = r.get('length_scale', 1)
+        tip = length + speed * r.get('velocity_scale_s', 0) / height
+        p.update(scale_over_velocity_min=0, scale_over_velocity_max=speed,
+                 scale_over_velocity_curve=scene.xyz([_constant(1), [(0, length), (1, tip)], _constant(1)]))
+        note('Velocity stretch uses a bounded speed ramp multiplied by current size')
+    book = a['material'].get('flipbook')
+    if book:
+        p.update(anim_offset_min=1, anim_offset_max=1, anim_offset_curve=scene.texture(book['frame']))
+    if link:
+        mode, when = EVENT[link['event']]
+        p.update(sub_emitter_mode=mode, sub_emitter_keep_velocity=link.get('inherit_velocity', False))
+        p['sub_emitter_amount_at_' + when] = link.get('count', 1)
+    return scene.sub('ParticleProcessMaterial', **p)
+
+
+def _draw(scene, layer, note):
+    a, r = layer['appearance'], layer['renderer']
+    mat = a['material']
+    width, height = a['size_m']
+    is_mesh = r['kind'] == 'mesh'
+    if not is_mesh:
+        mesh = scene.sub('QuadMesh', size=_v([width, height]))
+    elif 'mesh' in r:
+        from .mesh_asset import export_mesh
+        asset = scene.assets[r['mesh']]
+        uri = 'assets/' + asset['id'] + '.obj'
+        if (asset.get('sha256') and asset['uri'] == 'assets/' + asset['sha256'] + '.obj'):
+            # The converter has already emitted a geometry-only OBJ; keep its digest path.
+            uri = asset['uri']
+        elif uri not in scene.external:
+            source, dest = scene.bundle / asset['uri'], scene.bundle / uri
+            if not source.resolve().is_relative_to(scene.bundle.resolve()) or not dest.resolve().is_relative_to(scene.bundle.resolve()):
+                raise ValueError('Unsafe mesh path')
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            export_mesh(source, dest)
+        mesh = scene.ext('Mesh', uri)
+    else:
+        kind = r['builtin_mesh']
+        mesh = scene.sub({'cube': 'BoxMesh', 'sphere': 'SphereMesh', 'capsule': 'CapsuleMesh',
+                          'cylinder': 'CylinderMesh', 'plane': 'PlaneMesh', 'quad': 'QuadMesh'}[kind])
+    blend = mat['blend']
+    depth = 'depth_draw_always' if r['depth_write'] else 'depth_draw_never'
+    shader = (HERE / 'vfx_uber.gdshader').read_text('utf8')
+    shader = shader.replace('blend_mix', BLEND[blend]).replace('depth_draw_never', depth)
+    if blend == 'add':
+        shader = shader.replace('ALPHA = opacity;', 'ALPHA = src_alpha ? opacity : 1.0;')
+    elif blend == 'premultiplied':
+        shader = shader.replace('ALBEDO = rgb;', 'ALBEDO = rgb * opacity;')
+    elif blend == 'multiply':
+        shader = shader.replace('ALBEDO = rgb;', 'ALBEDO = mix(vec3(1.0), rgb, opacity);')
+        note('Multiply fades to white with particle opacity')
+    align = 'local' if is_mesh else r.get('alignment', 'view')
+    if not is_mesh and (r['kind'] == 'stretched' or layer['shape']['align_to_direction']):
+        align = 'velocity'
+    params = dict(alignment=ALIGN[align], lifetime=layer['emission']['lifetime_s'],
+                  mesh_size=_v([width, height, width] if is_mesh else [1]*3),
+                  pivot=_v(r['pivot'] if is_mesh else np.array(r['pivot']) * [width, height, 1]),
+                  atlas=_v(mat.get('atlas', [1, 1])), src_alpha=mat.get('src_alpha', True),
+                  texture_premultiplied=mat.get('texture_premultiplied', False), dissolve=mat.get('dissolve', 0))
+    for key in ('uv_scale', 'uv_offset', 'uv_scroll'):
+        if key in mat:
+            params[key] = _v(mat[key])
+    if mat.get('uv_scroll'):
+        note('UV scroll uses particle age in seconds at maximum lifetime')
+    if 'flipbook' in mat:
+        params.update(cycles=mat['flipbook']['cycles'], start_frame=mat['flipbook']['start'])
+    encoding = 'srgb'
+    if 'texture' in mat:
+        texture = scene.assets[mat['texture']]
+        params['main_texture'] = scene.ext('Texture2D', texture['uri'])
+        encoding = texture['encoding']
+        if encoding != 'srgb':
+            shader = shader.replace('source_color, ', '')
+    filename = f'vfx_{blend}_{int(r["depth_write"])}_{encoding}.gdshader'
+    priority = min(127, max(-128, r['priority']))
+    if priority != r['priority']:
+        note('Render priority clamped to Godot range')
+    material = scene.sub('ShaderMaterial', render_priority=priority, shader=scene.ext('Shader', filename, shader),
+                         **{'shader_parameter/' + k: v for k, v in params.items()})
+    return mesh, material
+
+
+def _timing(scene, e, child, note):
+    life, count, span = e['lifetime_s'], e['count'], e['span_s']
+    loop, rate = e.get('loop', False), e.get('rate_per_s', 0)
+    bursts = e.get('bursts', [])
+    start = max(e['start_s'], e.get('delay_s', 0) + (bursts[0]['time_s'] if bursts and not rate else 0))
+    capacity = min(e.get('capacity', max(count, round(life * rate)) if loop else count), 1000000)
+    if e.get('capacity', count) > 1000000:
+        note('Particle capacity limited to one million slots')
+    if e.get('capacity', count) < count and not span:
+        note('Burst clipped to particle capacity')
+    duration = e.get('duration_s', span or life)
+    awake = e.get('play_on_awake', True)
+    timing = dict(amount=min(count, capacity), lifetime=life, one_shot=not loop, emitting=awake,
+                  explosiveness=1, fixed_fps=60, interpolate=False)
+    if child:
+        if start or loop:
+            note('Sub-emitter timing follows parent events without its own delay or loop')
+        timing.update(amount=capacity, emitting=False, one_shot=False)
+        return timing
+    # GPUParticles3D spreads N births over (N-1)/N of a lifetime at explosiveness zero.
+    natural = life * (count-1)/count
+    custom = len(bursts) > 1 or bool(rate and bursts) or (loop and duration != life and not rate)
+    if rate and not bursts and loop:
+        timing.update(amount=min(capacity, max(1, round(life * rate))), explosiveness=0)
+        if timing['amount'] != rate * life:
+            note('Continuous rate rounds to whole live slots per lifetime and respects capacity')
+    elif rate or span > natural or (span and count > capacity):
+        custom = True
+    elif span and natural:
+        timing['explosiveness'] = 1-span/natural
+    if start or custom:
+        script = 'emission_schedule.gd'
+        timing.update(emitting=False, script=scene.ext('Script', script, (HERE / script).read_text('utf8')),
+                      autoplay=awake, delay_seconds=start)
+        if custom:
+            if not bursts and not rate:
+                bursts = [dict(time_s=i*span/max(1, count-1), count=1) for i in range(count)] if span else [dict(time_s=0, count=count)]
+            delay = e.get('delay_s', max(0, start - bursts[0]['time_s']) if bursts and not rate else start)
+            if loop and 'capacity' in e:
+                timing['amount'] = capacity
+            timing.update(one_shot=False, delay_seconds=delay, cycle_seconds=duration,
+                          repeat_cycle=loop, rate=rate,
+                          burst_times='PackedFloat32Array(' + _values(b['time_s'] for b in bursts) + ')',
+                          burst_counts='PackedInt32Array(' + _values(b['count'] for b in bursts) + ')')
+        note('Emission schedule is quantized to scene process frames')
+    return timing
+
+
+def emit_native(ir: dict, bundle: Path) -> dict:
+    """Write effect.tscn and its dependencies. Return paths relative to the Effect root."""
+    layers = {l['id']: l for l in ir['layers']}
+    paths, rotations, children = {}, {}, set()
+    result = dict(nodes=paths, mapped={}, approximations=[], contracts=[])
+    for name, layer in layers.items():
+        if not re.fullmatch('[A-Za-z][A-Za-z0-9_-]*', name):
+            raise ValueError('Invalid emitter id')
+        def block(kind, detail):
+            result['contracts'].append(dict(layer=name, kind=kind, detail=detail))
+        if layer['shape']['kind'] == 'mesh':
+            block('target_mesh', 'Mesh surface emission requires a surface sampler')
+        if 'shader' in layer['appearance']['material']:
+            block('unsupported_module', 'Custom source shader requires a material translation')
+        if len(layer['sub_emitters']) > 1:
+            block('unsupported_module', 'GPUParticles3D supports one outgoing sub-emitter')
+        for link in layer['sub_emitters']:
+            if link['event'] in ('collision', 'trigger'):
+                block('collider', 'Contact events require a collision host')
+            if link.get('probability', 1) != 1:
+                block('driver', 'Probabilistic sub-emitter requires an event driver')
+            if link['layer'] in children:
+                block('driver', 'Shared sub-emitter requires independent event ownership')
+            if link.get('count', 1) > 32:
+                block('driver', 'Sub-emitter burst exceeds the supported native event budget')
+            children.add(link['layer'])
+    if result['contracts']:
+        return result
+    order = list(TopologicalSorter({k: [l['parent']] if 'parent' in l else [] for k, l in layers.items()}).static_order())
+    for k in order:
+        layer = layers[k]
+        parent = layer.get('parent')
+        paths[k] = paths[parent] + '/' + k if parent else k
+        rotations[k] = rotations.get(parent, np.eye(3)) @ quat_matrix(layer['rotation_xyzw'])
+    bundle = Path(bundle)
+    bundle.mkdir(parents=True, exist_ok=True)
+    scene = _Scene(bundle, ir['resources'])
+    total_slots = 0
+    for k in order:
+        layer = layers[k]
+        e, r, material = layer['emission'], layer['renderer'], layer['appearance']['material']
+        def note(detail):
+            result['approximations'].append(dict(layer=k, detail=detail))
+        local = e.get('simulation_space', 'local') == 'local'
+        link = next(iter(layer['sub_emitters']), None)
+        mapped = ['GPUParticles3D', 'ParticleProcessMaterial', 'GradientTexture1D', 'CurveTexture',
+                  'ShaderMaterial', layer['shape']['kind'], r['kind'], material['blend'], 'transform']
+        mapped.extend(key for key in ('texture', 'atlas', 'flipbook', 'uv_scroll', 'dissolve') if key in material)
+        mapped.extend(key for key in layer.get('motion', {}) if key not in ('curves', 'dampen'))
+        if r['kind'] != 'mesh':
+            mapped.append('QuadMesh')
+        if any(scale != 1 for scale in layer['scale']) and not local:
+            note('World simulation uses Godot emitter scale inheritance')
+        props = dict(position=_v(layer['origin_m']), quaternion=f'Quaternion({_values(layer["rotation_xyzw"])})',
+                     scale=_v(layer['scale']), local_coords=local, use_fixed_seed=True, seed=ir['seed'],
+                     cast_shadow=0, sorting_offset=r['sort_bias_m'], visibility_aabb='AABB(-100, -100, -100, 200, 200, 200)')
+        props.update(_timing(scene, e, k in children, note))
+        total_slots += props['amount']
+        if total_slots > 50000:
+            raise ValueError('Total GPU slot capacity exceeds the native scene budget')
+        if link:
+            mapped.append('sub_emitter_' + link['event'])
+            if link['event'] == 'birth':
+                note('Native at-start events can miss the first tick on cold GPU startup; verify child population')
+            elif link['event'] == 'death':
+                note('Native at-end events may fire on adjacent ticks; check the child population and capacity')
+            relative = posixpath.relpath(paths[link['layer']], paths[k])
+            props['sub_emitter'] = f'NodePath("{relative}")'
+        props['process_material'] = _process(scene, layer, rotations[k], local, link, note)
+        props['draw_pass_1'], props['material_override'] = _draw(scene, layer, note)
+        parent = paths.get(layer.get('parent'), '.')
+        scene.nodes.append(_block(f'[node name="{k}" type="GPUParticles3D" parent="{parent}"]', props))
+        result['mapped'][k] = mapped
+    scene.write()
+    return result

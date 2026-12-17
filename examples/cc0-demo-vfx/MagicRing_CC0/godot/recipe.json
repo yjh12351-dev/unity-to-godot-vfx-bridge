@@ -1,0 +1,1182 @@
+{
+  "camera": {
+    "ortho_height_m": 4.0,
+    "pixels": 512,
+    "position_m": [
+      0,
+      0,
+      6
+    ],
+    "target_m": [
+      0,
+      0,
+      0
+    ],
+    "up": [
+      0,
+      1,
+      0
+    ]
+  },
+  "id": "MagicRing_CC0",
+  "layers": [
+    {
+      "appearance": {
+        "color_linear": [
+          0.059,
+          0.27,
+          0.64
+        ],
+        "material": {
+          "blend": "add",
+          "parameters": {
+            "jitter": 0,
+            "radial": 0,
+            "spin": 0,
+            "twist": 0,
+            "vary_speed": 0
+          },
+          "pattern": "halo"
+        },
+        "opacity": [
+          [
+            0,
+            0
+          ],
+          [
+            0.07,
+            1
+          ],
+          [
+            0.32,
+            0.94
+          ],
+          [
+            0.68,
+            0.51
+          ],
+          [
+            0.89,
+            0.12
+          ],
+          [
+            1,
+            0
+          ]
+        ],
+        "size": [
+          [
+            0,
+            0.12
+          ],
+          [
+            0.14,
+            0.73
+          ],
+          [
+            0.35,
+            1
+          ],
+          [
+            0.72,
+            1.06
+          ],
+          [
+            1,
+            1.18
+          ]
+        ],
+        "size_m": [
+          4.15,
+          4.15
+        ]
+      },
+      "emission": {
+        "acceleration_mps2": [
+          0,
+          0,
+          0
+        ],
+        "count": 1,
+        "lifetime_s": 2.16,
+        "span_s": 0,
+        "speed_mps": 0,
+        "start_s": 0
+      },
+      "id": "mist",
+      "initial_euler_deg": [
+        0,
+        0,
+        0
+      ],
+      "origin_m": [
+        0,
+        0,
+        0
+      ],
+      "renderer": {
+        "depth_write": false,
+        "kind": "billboard",
+        "pivot": [
+          0,
+          0,
+          0
+        ],
+        "priority": 0,
+        "sort_bias_m": 0
+      },
+      "rotation_xyzw": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "shape": {
+        "align_to_direction": false,
+        "angle_deg": 20,
+        "arc_deg": 360,
+        "cycles_per_s": 2.2,
+        "kind": "point",
+        "mode": "random",
+        "radius_m": 0,
+        "spread": 0
+      },
+      "sub_emitters": []
+    },
+    {
+      "appearance": {
+        "color_linear": [
+          0.28,
+          0.85,
+          1.88
+        ],
+        "material": {
+          "blend": "add",
+          "parameters": {
+            "jitter": 0,
+            "radial": 0,
+            "spin": 0.42,
+            "twist": 0,
+            "vary_speed": 0
+          },
+          "pattern": "orbit"
+        },
+        "opacity": [
+          [
+            0,
+            0
+          ],
+          [
+            0.07,
+            1
+          ],
+          [
+            0.32,
+            0.94
+          ],
+          [
+            0.68,
+            0.51
+          ],
+          [
+            0.89,
+            0.12
+          ],
+          [
+            1,
+            0
+          ]
+        ],
+        "size": [
+          [
+            0,
+            0.23
+          ],
+          [
+            0.2,
+            0.79
+          ],
+          [
+            0.35,
+            0.94
+          ],
+          [
+            0.68,
+            1.02
+          ],
+          [
+            1,
+            1.16
+          ]
+        ],
+        "size_m": [
+          3.48,
+          3.48
+        ]
+      },
+      "emission": {
+        "acceleration_mps2": [
+          0,
+          0,
+          0
+        ],
+        "count": 1,
+        "lifetime_s": 2.2,
+        "span_s": 0,
+        "speed_mps": 0,
+        "start_s": 0
+      },
+      "id": "traces",
+      "initial_euler_deg": [
+        0,
+        0,
+        0
+      ],
+      "origin_m": [
+        0,
+        0,
+        0
+      ],
+      "renderer": {
+        "depth_write": false,
+        "kind": "billboard",
+        "pivot": [
+          0,
+          0,
+          0
+        ],
+        "priority": 0,
+        "sort_bias_m": 0
+      },
+      "rotation_xyzw": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "shape": {
+        "align_to_direction": false,
+        "angle_deg": 20,
+        "arc_deg": 360,
+        "cycles_per_s": 2.2,
+        "kind": "point",
+        "mode": "random",
+        "radius_m": 0,
+        "spread": 0
+      },
+      "sub_emitters": []
+    },
+    {
+      "appearance": {
+        "color_linear": [
+          0.25,
+          1.68,
+          2.4
+        ],
+        "material": {
+          "blend": "add",
+          "parameters": {
+            "jitter": 0,
+            "radial": 0,
+            "spin": -0.59,
+            "twist": 0,
+            "vary_speed": 0
+          },
+          "pattern": "ring"
+        },
+        "opacity": [
+          [
+            0,
+            0
+          ],
+          [
+            0.07,
+            1
+          ],
+          [
+            0.32,
+            0.94
+          ],
+          [
+            0.68,
+            0.51
+          ],
+          [
+            0.89,
+            0.12
+          ],
+          [
+            1,
+            0
+          ]
+        ],
+        "size": [
+          [
+            0,
+            0.23
+          ],
+          [
+            0.2,
+            0.79
+          ],
+          [
+            0.35,
+            0.94
+          ],
+          [
+            0.68,
+            1.02
+          ],
+          [
+            1,
+            1.16
+          ]
+        ],
+        "size_m": [
+          3.32,
+          3.32
+        ]
+      },
+      "emission": {
+        "acceleration_mps2": [
+          0,
+          0,
+          0
+        ],
+        "count": 1,
+        "lifetime_s": 2.21,
+        "span_s": 0,
+        "speed_mps": 0,
+        "start_s": 0
+      },
+      "id": "boundary",
+      "initial_euler_deg": [
+        0,
+        0,
+        0
+      ],
+      "origin_m": [
+        0,
+        0,
+        0
+      ],
+      "renderer": {
+        "depth_write": false,
+        "kind": "billboard",
+        "pivot": [
+          0,
+          0,
+          0
+        ],
+        "priority": 0,
+        "sort_bias_m": 0
+      },
+      "rotation_xyzw": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "shape": {
+        "align_to_direction": false,
+        "angle_deg": 20,
+        "arc_deg": 360,
+        "cycles_per_s": 2.2,
+        "kind": "point",
+        "mode": "random",
+        "radius_m": 0,
+        "spread": 0
+      },
+      "sub_emitters": []
+    },
+    {
+      "appearance": {
+        "color_linear": [
+          0.69,
+          0.39,
+          1.65
+        ],
+        "material": {
+          "blend": "add",
+          "parameters": {
+            "jitter": 0,
+            "radial": 0,
+            "spin": -0.25,
+            "twist": 0,
+            "vary_speed": 0
+          },
+          "pattern": "sigil"
+        },
+        "opacity": [
+          [
+            0,
+            0
+          ],
+          [
+            0.07,
+            1
+          ],
+          [
+            0.32,
+            0.94
+          ],
+          [
+            0.68,
+            0.51
+          ],
+          [
+            0.89,
+            0.12
+          ],
+          [
+            1,
+            0
+          ]
+        ],
+        "size": [
+          [
+            0,
+            0.23
+          ],
+          [
+            0.2,
+            0.79
+          ],
+          [
+            0.35,
+            0.94
+          ],
+          [
+            0.68,
+            1.02
+          ],
+          [
+            1,
+            1.16
+          ]
+        ],
+        "size_m": [
+          2.94,
+          2.94
+        ]
+      },
+      "emission": {
+        "acceleration_mps2": [
+          0,
+          0,
+          0
+        ],
+        "count": 1,
+        "lifetime_s": 2.18,
+        "span_s": 0,
+        "speed_mps": 0,
+        "start_s": 0
+      },
+      "id": "inlay",
+      "initial_euler_deg": [
+        0,
+        0,
+        0
+      ],
+      "origin_m": [
+        0,
+        0,
+        0
+      ],
+      "renderer": {
+        "depth_write": false,
+        "kind": "billboard",
+        "pivot": [
+          0,
+          0,
+          0
+        ],
+        "priority": 0,
+        "sort_bias_m": 0
+      },
+      "rotation_xyzw": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "shape": {
+        "align_to_direction": false,
+        "angle_deg": 20,
+        "arc_deg": 360,
+        "cycles_per_s": 2.2,
+        "kind": "point",
+        "mode": "random",
+        "radius_m": 0,
+        "spread": 0
+      },
+      "sub_emitters": []
+    },
+    {
+      "appearance": {
+        "color_linear": [
+          0.2,
+          1.42,
+          1.39
+        ],
+        "material": {
+          "blend": "add",
+          "parameters": {
+            "jitter": 0,
+            "radial": 0,
+            "spin": 0.6,
+            "twist": 0,
+            "vary_speed": 0
+          },
+          "pattern": "sigil"
+        },
+        "opacity": [
+          [
+            0,
+            0
+          ],
+          [
+            0.07,
+            1
+          ],
+          [
+            0.32,
+            0.94
+          ],
+          [
+            0.68,
+            0.51
+          ],
+          [
+            0.89,
+            0.12
+          ],
+          [
+            1,
+            0
+          ]
+        ],
+        "size": [
+          [
+            0,
+            0.12
+          ],
+          [
+            0.14,
+            0.73
+          ],
+          [
+            0.35,
+            1
+          ],
+          [
+            0.72,
+            1.06
+          ],
+          [
+            1,
+            1.18
+          ]
+        ],
+        "size_m": [
+          2.07,
+          2.07
+        ]
+      },
+      "emission": {
+        "acceleration_mps2": [
+          0,
+          0,
+          0
+        ],
+        "count": 1,
+        "lifetime_s": 2.07,
+        "span_s": 0,
+        "speed_mps": 0,
+        "start_s": 0
+      },
+      "id": "petals",
+      "initial_euler_deg": [
+        0,
+        0,
+        30
+      ],
+      "origin_m": [
+        0,
+        0,
+        0
+      ],
+      "renderer": {
+        "depth_write": false,
+        "kind": "billboard",
+        "pivot": [
+          0,
+          0,
+          0
+        ],
+        "priority": 0,
+        "sort_bias_m": 0
+      },
+      "rotation_xyzw": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "shape": {
+        "align_to_direction": false,
+        "angle_deg": 20,
+        "arc_deg": 360,
+        "cycles_per_s": 2.2,
+        "kind": "point",
+        "mode": "random",
+        "radius_m": 0,
+        "spread": 0
+      },
+      "sub_emitters": []
+    },
+    {
+      "appearance": {
+        "color_linear": [
+          0.78,
+          0.63,
+          2.1
+        ],
+        "material": {
+          "blend": "add",
+          "parameters": {
+            "jitter": 0,
+            "radial": 0,
+            "spin": -1.03,
+            "twist": 0,
+            "vary_speed": 0
+          },
+          "pattern": "orbit"
+        },
+        "opacity": [
+          [
+            0,
+            0
+          ],
+          [
+            0.07,
+            1
+          ],
+          [
+            0.32,
+            0.94
+          ],
+          [
+            0.68,
+            0.51
+          ],
+          [
+            0.89,
+            0.12
+          ],
+          [
+            1,
+            0
+          ]
+        ],
+        "size": [
+          [
+            0,
+            0.12
+          ],
+          [
+            0.14,
+            0.73
+          ],
+          [
+            0.35,
+            1
+          ],
+          [
+            0.72,
+            1.06
+          ],
+          [
+            1,
+            1.18
+          ]
+        ],
+        "size_m": [
+          1.47,
+          1.47
+        ]
+      },
+      "emission": {
+        "acceleration_mps2": [
+          0,
+          0,
+          0
+        ],
+        "count": 1,
+        "lifetime_s": 1.98,
+        "span_s": 0,
+        "speed_mps": 0,
+        "start_s": 0
+      },
+      "id": "dial",
+      "initial_euler_deg": [
+        0,
+        0,
+        15
+      ],
+      "origin_m": [
+        0,
+        0,
+        0
+      ],
+      "renderer": {
+        "depth_write": false,
+        "kind": "billboard",
+        "pivot": [
+          0,
+          0,
+          0
+        ],
+        "priority": 0,
+        "sort_bias_m": 0
+      },
+      "rotation_xyzw": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "shape": {
+        "align_to_direction": false,
+        "angle_deg": 20,
+        "arc_deg": 360,
+        "cycles_per_s": 2.2,
+        "kind": "point",
+        "mode": "random",
+        "radius_m": 0,
+        "spread": 0
+      },
+      "sub_emitters": []
+    },
+    {
+      "appearance": {
+        "color_linear": [
+          1.45,
+          2.61,
+          2.73
+        ],
+        "material": {
+          "blend": "add",
+          "parameters": {
+            "jitter": 0,
+            "radial": 0,
+            "spin": 0.68,
+            "twist": 0,
+            "vary_speed": 0
+          },
+          "pattern": "star"
+        },
+        "opacity": [
+          [
+            0,
+            0
+          ],
+          [
+            0.07,
+            1
+          ],
+          [
+            0.32,
+            0.94
+          ],
+          [
+            0.68,
+            0.51
+          ],
+          [
+            0.89,
+            0.12
+          ],
+          [
+            1,
+            0
+          ]
+        ],
+        "size": [
+          [
+            0,
+            0.12
+          ],
+          [
+            0.14,
+            0.73
+          ],
+          [
+            0.35,
+            1
+          ],
+          [
+            0.72,
+            1.06
+          ],
+          [
+            1,
+            1.18
+          ]
+        ],
+        "size_m": [
+          1.1,
+          1.5
+        ]
+      },
+      "emission": {
+        "acceleration_mps2": [
+          0,
+          0,
+          0
+        ],
+        "count": 1,
+        "lifetime_s": 2.05,
+        "span_s": 0,
+        "speed_mps": 0,
+        "start_s": 0
+      },
+      "id": "eye",
+      "initial_euler_deg": [
+        0,
+        0,
+        0
+      ],
+      "origin_m": [
+        0,
+        0,
+        0
+      ],
+      "renderer": {
+        "depth_write": false,
+        "kind": "billboard",
+        "pivot": [
+          0,
+          0,
+          0
+        ],
+        "priority": 0,
+        "sort_bias_m": 0
+      },
+      "rotation_xyzw": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "shape": {
+        "align_to_direction": false,
+        "angle_deg": 20,
+        "arc_deg": 360,
+        "cycles_per_s": 2.2,
+        "kind": "point",
+        "mode": "random",
+        "radius_m": 0,
+        "spread": 0
+      },
+      "sub_emitters": []
+    },
+    {
+      "appearance": {
+        "color_linear": [
+          0.5,
+          1.95,
+          2.65
+        ],
+        "material": {
+          "blend": "add",
+          "parameters": {
+            "jitter": 0,
+            "radial": 1,
+            "spin": 0,
+            "twist": 0,
+            "vary_speed": 0
+          },
+          "pattern": "star"
+        },
+        "opacity": [
+          [
+            0,
+            0
+          ],
+          [
+            0.31,
+            0.28
+          ],
+          [
+            0.44,
+            1
+          ],
+          [
+            0.52,
+            0.26
+          ],
+          [
+            0.61,
+            0
+          ],
+          [
+            1,
+            0
+          ]
+        ],
+        "size": [
+          [
+            0,
+            0.12
+          ],
+          [
+            0.14,
+            0.73
+          ],
+          [
+            0.35,
+            1
+          ],
+          [
+            0.72,
+            1.06
+          ],
+          [
+            1,
+            1.18
+          ]
+        ],
+        "size_m": [
+          0.23,
+          0.47
+        ]
+      },
+      "emission": {
+        "acceleration_mps2": [
+          0,
+          0,
+          0
+        ],
+        "count": 12,
+        "lifetime_s": 1.43,
+        "span_s": 0,
+        "speed_mps": 1.97,
+        "start_s": 0
+      },
+      "id": "satellites",
+      "initial_euler_deg": [
+        0,
+        0,
+        0
+      ],
+      "origin_m": [
+        0,
+        0,
+        0
+      ],
+      "renderer": {
+        "depth_write": false,
+        "kind": "billboard",
+        "pivot": [
+          0,
+          0,
+          0
+        ],
+        "priority": 0,
+        "sort_bias_m": 0
+      },
+      "rotation_xyzw": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "shape": {
+        "align_to_direction": false,
+        "angle_deg": 20,
+        "arc_deg": 360,
+        "cycles_per_s": 2.2,
+        "kind": "circle",
+        "mode": "burst_spread",
+        "radius_m": 0.27,
+        "spread": 0
+      },
+      "sub_emitters": []
+    },
+    {
+      "appearance": {
+        "color_linear": [
+          0.65,
+          0.73,
+          1.83
+        ],
+        "material": {
+          "blend": "add",
+          "parameters": {
+            "jitter": 0.92,
+            "radial": 1,
+            "spin": 0,
+            "twist": 0,
+            "vary_speed": 0.75
+          },
+          "pattern": "ember"
+        },
+        "opacity": [
+          [
+            0,
+            0
+          ],
+          [
+            0.07,
+            1
+          ],
+          [
+            0.32,
+            0.94
+          ],
+          [
+            0.68,
+            0.51
+          ],
+          [
+            0.89,
+            0.12
+          ],
+          [
+            1,
+            0
+          ]
+        ],
+        "size": [
+          [
+            0,
+            0.12
+          ],
+          [
+            0.14,
+            0.73
+          ],
+          [
+            0.35,
+            1
+          ],
+          [
+            0.72,
+            1.06
+          ],
+          [
+            1,
+            1.18
+          ]
+        ],
+        "size_m": [
+          0.045,
+          0.092
+        ]
+      },
+      "emission": {
+        "acceleration_mps2": [
+          0,
+          0,
+          0
+        ],
+        "count": 72,
+        "lifetime_s": 1.19,
+        "span_s": 0.88,
+        "speed_mps": 1.15,
+        "start_s": 0
+      },
+      "id": "dust",
+      "initial_euler_deg": [
+        0,
+        0,
+        0
+      ],
+      "origin_m": [
+        0,
+        0,
+        0
+      ],
+      "renderer": {
+        "depth_write": false,
+        "kind": "billboard",
+        "pivot": [
+          0,
+          0,
+          0
+        ],
+        "priority": 0,
+        "sort_bias_m": 0
+      },
+      "rotation_xyzw": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "shape": {
+        "align_to_direction": false,
+        "angle_deg": 20,
+        "arc_deg": 360,
+        "cycles_per_s": 2.2,
+        "kind": "circle",
+        "mode": "loop",
+        "radius_m": 0.39,
+        "spread": 0
+      },
+      "sub_emitters": []
+    }
+  ],
+  "resources": [],
+  "runtime_contracts": [],
+  "seed": 5237,
+  "space": "RH_Y_UP_METRES_LINEAR",
+  "version": 1,
+  "window_s": 5.1
+}

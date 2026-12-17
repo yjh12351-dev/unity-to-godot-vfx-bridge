@@ -1,0 +1,55 @@
+{
+  "equal_counts_and_bounds": true,
+  "frames": [
+    {
+      "after": 9,
+      "before": 28,
+      "maxChannelDifference": 1,
+      "meanChannelDifference": 0.0005162556966145834,
+      "ms": 100
+    },
+    {
+      "after": 9,
+      "before": 44,
+      "maxChannelDifference": 1,
+      "meanChannelDifference": 0.00058746337890625,
+      "ms": 300
+    },
+    {
+      "after": 9,
+      "before": 68,
+      "maxChannelDifference": 1,
+      "meanChannelDifference": 0.0036595662434895835,
+      "ms": 600
+    },
+    {
+      "after": 9,
+      "before": 91,
+      "maxChannelDifference": 1,
+      "meanChannelDifference": 0.003917694091796875,
+      "ms": 1000
+    },
+    {
+      "after": 8,
+      "before": 45,
+      "maxChannelDifference": 1,
+      "meanChannelDifference": 0.00220489501953125,
+      "ms": 1600
+    },
+    {
+      "after": 0,
+      "before": 0,
+      "maxChannelDifference": 0,
+      "meanChannelDifference": 0.0,
+      "ms": 2800
+    },
+    {
+      "after": 0,
+      "before": 0,
+      "maxChannelDifference": 0,
+      "meanChannelDifference": 0.0,
+      "ms": 5000
+    }
+  ],
+  "method": "Per-particle quads vs per-layer MultiMesh at the same pose, camera and seed"
+}

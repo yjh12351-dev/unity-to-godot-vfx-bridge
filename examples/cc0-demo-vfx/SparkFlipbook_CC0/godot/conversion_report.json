@@ -1,0 +1,118 @@
+{
+  "approximations": [
+    {
+      "detail": "Unlit shader mapped by main texture, vertex tint and blend properties only",
+      "layer": "layer_0"
+    },
+    {
+      "detail": "Gradient keys assume sRGB colors and linear-light interpolation",
+      "layer": "layer_0"
+    },
+    {
+      "detail": "Unlit shader mapped by main texture, vertex tint and blend properties only",
+      "layer": "layer_1"
+    },
+    {
+      "detail": "Gradient keys assume sRGB colors and linear-light interpolation",
+      "layer": "layer_1"
+    },
+    {
+      "detail": "Native at-end events may fire on adjacent ticks; check the child population and capacity",
+      "layer": "layer_0"
+    },
+    {
+      "detail": "Sphere velocity uses a full spread independent of the spawn radius",
+      "layer": "layer_0"
+    },
+    {
+      "detail": "Sphere velocity uses a full spread independent of the spawn radius",
+      "layer": "layer_1"
+    }
+  ],
+  "assets": [
+    {
+      "encoding": "srgb",
+      "id": "asset_e45e45b080b4fd6716963e26745e92f865d6e039e7b63ff0d77d3bc0ff26673c",
+      "kind": "texture",
+      "sha256": "e45e45b080b4fd6716963e26745e92f865d6e039e7b63ff0d77d3bc0ff26673c",
+      "uri": "assets/e45e45b080b4fd6716963e26745e92f865d6e039e7b63ff0d77d3bc0ff26673c.png"
+    }
+  ],
+  "direction": "unity_shuriken_to_godot4",
+  "effect": "SparkFlipbook_CC0",
+  "files_sha256": {
+    "assets/e45e45b080b4fd6716963e26745e92f865d6e039e7b63ff0d77d3bc0ff26673c.png": "e45e45b080b4fd6716963e26745e92f865d6e039e7b63ff0d77d3bc0ff26673c",
+    "effect.tscn": "c9fb23c48d11b546054e173135e8bba03ee2136846e19b085dd7073fd93995aa",
+    "ir.json": "ad668fe5e46d298c8c6696171b285f1f7ad1d891e667b92f252e945292a2d7d8",
+    "vfx_add_0_srgb.gdshader": "b8f90f638c038cfae2901d62d32b2f152b9cfc99ee12fe79c81c9dcab01ec45c"
+  },
+  "format": 1,
+  "ir_digest": "c5db73410d293563456b711a80ca580e6cea2937a947ae99a4cd2648e414d396",
+  "mapped_modules": {
+    "layer_0": [
+      "ColorModule",
+      "EmissionModule",
+      "InitialModule",
+      "RotationModule",
+      "ShapeModule",
+      "SizeModule",
+      "SubModule",
+      "UVModule"
+    ],
+    "layer_1": [
+      "ColorModule",
+      "EmissionModule",
+      "InitialModule",
+      "RotationModule",
+      "ShapeModule",
+      "SizeModule",
+      "UVModule"
+    ]
+  },
+  "native_properties": {
+    "layer_0": [
+      "GPUParticles3D",
+      "ParticleProcessMaterial",
+      "GradientTexture1D",
+      "CurveTexture",
+      "ShaderMaterial",
+      "sphere",
+      "billboard",
+      "add",
+      "transform",
+      "texture",
+      "atlas",
+      "flipbook",
+      "angular_rad_s",
+      "gravity_modifier",
+      "QuadMesh",
+      "sub_emitter_death"
+    ],
+    "layer_1": [
+      "GPUParticles3D",
+      "ParticleProcessMaterial",
+      "GradientTexture1D",
+      "CurveTexture",
+      "ShaderMaterial",
+      "sphere",
+      "billboard",
+      "add",
+      "transform",
+      "texture",
+      "atlas",
+      "flipbook",
+      "angular_rad_s",
+      "gravity_modifier",
+      "QuadMesh"
+    ]
+  },
+  "nodes": {
+    "layer_0": "layer_0",
+    "layer_1": "layer_0/layer_1"
+  },
+  "prefab_sha256": "1bbe7cf5cd31c60f1ad3e09fa42020d79b9ff1aaa547dcd9293f7c605990052a",
+  "runtime_contracts": [],
+  "scene": "effect.tscn",
+  "scope": "Conversion only. No native comparison, rights clearance or visual approval.",
+  "status": "converted"
+}

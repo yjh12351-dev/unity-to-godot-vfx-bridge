@@ -1,0 +1,97 @@
+"""Rebuild audited demo projects and check every authored file without running an editor."""
+from __future__ import annotations
+
+import argparse
+from hashlib import sha256
+import json
+from pathlib import Path
+import tempfile
+
+from adapters.godot4 import parser_emitter as godot
+from adapters.unity_urp import parser_emitter as unity
+from core.adapter_base import save_json
+from scripts.author_examples import SAMPLES, make
+from scripts.author_shuriken import build, NATIVE_CASES
+from adapters.godot4.native_capture import attach_host
+from vfx_ir_bridge.converter import convert, verify_bundle
+from scripts.sync_shader import translated
+
+CASES = ('FlameCone_CC0', 'MagicRing_CC0', *NATIVE_CASES)
+ROOT = SAMPLES.parents[1]
+
+
+def digest(path):
+    return sha256(path.read_bytes()).hexdigest()
+
+
+def generate(name, target):
+    if name in NATIVE_CASES:
+        source = build(name, target / 'unity')
+        scene = target / 'godot'
+        report = convert(source, target / 'unity/Assets', scene, name=name)
+        if report['status'] != 'converted':
+            raise ValueError('Unresolved dependencies in authored prefab')
+        ir = json.loads((scene / 'ir.json').read_bytes())
+        save_json(target / 'ir.json', ir)
+        attach_host(scene)
+        return ir
+    ir = make(name)
+    save_json(target / 'ir.json', ir)
+    for adapter in (godot, unity):
+        adapter.emit(ir, target / adapter.name)
+    return ir
+
+
+def _inventory(directory):
+    result = {}
+    for path in directory.rglob('*'):
+        if path.is_file():
+            raw = path.read_bytes()
+            # Text files from a checkout with CRLF are equivalent.
+            if path.suffix != '.png':
+                raw = raw.replace(b'\r\n', b'\n')
+            result[path.relative_to(directory).as_posix()] = sha256(raw).hexdigest()
+    return result
+
+
+def check(name, case_dir):
+    if translated() != (unity.HERE / 'Light.shader').read_text('utf8'):
+        raise ValueError('Scalar fields are out of sync')
+    with tempfile.TemporaryDirectory(prefix='author-') as tmp:
+        root = Path(tmp)
+        ir = generate(name, root)
+        if json.loads((case_dir / 'ir.json').read_bytes()) != ir:
+            raise ValueError('IR differs from the authored recipe')
+        counts = {}
+        for adapter in (godot, unity):
+            tree = case_dir / adapter.name
+            source = _inventory(root / adapter.name)
+            if _inventory(tree) != source:
+                raise ValueError('Unrecognized project files')
+            if name in NATIVE_CASES:
+                if adapter is godot and verify_bundle(tree, preview=True)['status'] != 'pass':
+                    raise ValueError('Invalid conversion')
+            elif adapter.parse(tree) != ir:
+                raise ValueError('Unexpected project recipe')
+            counts[adapter.name] = len(source)
+        return counts
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--new-root', type=Path, help='Create all four pairs of projects in a new external directory')
+    args = parser.parse_args()
+    root = SAMPLES
+    if args.new_root:
+        root = args.new_root.resolve()
+        if root.is_relative_to(ROOT) or root.exists():
+            parser.error('Choose a new directory outside the release tree.')
+        root.mkdir(parents=True)
+    for name in CASES:
+        if args.new_root:
+            generate(name, root / name)
+        print(name, check(name, root / name))
+
+
+if __name__ == '__main__':
+    main()

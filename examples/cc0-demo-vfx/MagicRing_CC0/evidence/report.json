@@ -1,0 +1,58 @@
+{
+  "captures": {
+    "godot": {
+      "reason": "awaiting_fresh_run",
+      "status": "blocked"
+    },
+    "unity": {
+      "reason": "awaiting_fresh_run",
+      "status": "blocked"
+    }
+  },
+  "case": "MagicRing_CC0",
+  "evidence_digest": null,
+  "gates": {
+    "L1": {
+      "reason": "awaiting_fresh_run",
+      "status": "blocked"
+    },
+    "L2": {
+      "godot": {
+        "reason": "awaiting_fresh_run",
+        "status": "blocked"
+      },
+      "reason": "awaiting_fresh_run",
+      "status": "blocked",
+      "unity": {
+        "reason": "awaiting_fresh_run",
+        "status": "blocked"
+      }
+    },
+    "L3": {
+      "frames": [],
+      "reason": "both_healthy_captures_required",
+      "status": "blocked"
+    },
+    "L4": {
+      "reason": "awaiting_fresh_run",
+      "status": "blocked"
+    },
+    "L5": {
+      "reason": "awaiting_fresh_run",
+      "status": "blocked"
+    }
+  },
+  "historical_preview": "../preview/receipt.json",
+  "index": "../../review-index.json",
+  "samples_ms": [
+    100,
+    300,
+    600,
+    1000,
+    1600,
+    2800,
+    5000
+  ],
+  "scope": "awaiting_native_verification",
+  "status": "blocked"
+}

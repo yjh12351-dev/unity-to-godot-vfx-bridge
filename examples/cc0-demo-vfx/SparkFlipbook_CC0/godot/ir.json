@@ -1,0 +1,483 @@
+{
+  "camera": {
+    "ortho_height_m": 4,
+    "pixels": 512,
+    "position_m": [
+      0,
+      0,
+      6
+    ],
+    "target_m": [
+      0,
+      0,
+      0
+    ],
+    "up": [
+      0,
+      1,
+      0
+    ]
+  },
+  "id": "SparkFlipbook_CC0",
+  "layers": [
+    {
+      "appearance": {
+        "color_keys": [
+          [
+            0.0,
+            1.0,
+            0.8275708303626798,
+            0.28464669032765505
+          ],
+          [
+            0.31999694819562063,
+            1.0,
+            0.6209158623742829,
+            0.06838485415816624
+          ],
+          [
+            0.8,
+            1.0,
+            0.25295007623137683,
+            0.01341174889765847
+          ],
+          [
+            1.0,
+            0.8688993866725532,
+            0.0835351274258047,
+            0.003935939504088967
+          ]
+        ],
+        "color_linear": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "material": {
+          "atlas": [
+            4,
+            1
+          ],
+          "blend": "add",
+          "flipbook": {
+            "cycles": 1.0,
+            "frame": [
+              [
+                0.0,
+                0.0
+              ],
+              [
+                1.0,
+                1.0
+              ]
+            ],
+            "start": 0.0
+          },
+          "pattern": "unity",
+          "src_alpha": true,
+          "texture": "asset_e45e45b080b4fd6716963e26745e92f865d6e039e7b63ff0d77d3bc0ff26673c",
+          "uv_offset": [
+            0.0,
+            0.0
+          ],
+          "uv_scale": [
+            1.0,
+            1.0
+          ]
+        },
+        "opacity": [
+          [
+            0.0,
+            0.66
+          ],
+          [
+            0.31999694819562063,
+            0.86
+          ],
+          [
+            0.8,
+            0.69
+          ],
+          [
+            1.0,
+            0.0
+          ]
+        ],
+        "size": [
+          [
+            0.0,
+            0.75
+          ],
+          [
+            0.18,
+            1.0
+          ],
+          [
+            0.8,
+            0.86
+          ],
+          [
+            1.0,
+            0.46
+          ]
+        ],
+        "size_m": [
+          0.24,
+          0.24
+        ]
+      },
+      "emission": {
+        "acceleration_mps2": [
+          0,
+          -0.0,
+          0
+        ],
+        "bursts": [
+          {
+            "count": 32,
+            "time_s": 0.0
+          }
+        ],
+        "capacity": 32,
+        "count": 32,
+        "delay_s": 0.0,
+        "duration_s": 2.6,
+        "lifetime_s": 1.28,
+        "loop": false,
+        "play_on_awake": true,
+        "rate_per_s": 0.0,
+        "simulation_space": "local",
+        "span_s": 0.0,
+        "speed_mps": 0.86,
+        "start_s": 0.0
+      },
+      "id": "layer_0",
+      "initial_euler_deg": [
+        0,
+        0,
+        0.0
+      ],
+      "motion": {
+        "angular_rad_s": [
+          0,
+          0,
+          0.9
+        ],
+        "gravity_modifier": 0.0
+      },
+      "origin_m": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "renderer": {
+        "alignment": "view",
+        "depth_write": false,
+        "kind": "billboard",
+        "pivot": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "priority": 0,
+        "sort_bias_m": -0.0
+      },
+      "rotation_xyzw": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "shape": {
+        "align_to_direction": false,
+        "angle_deg": 0.0,
+        "arc_deg": 360.0,
+        "cycles_per_s": 1.0,
+        "forward_z": -1,
+        "kind": "sphere",
+        "mode": "random",
+        "offset_m": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "radius_m": 0.24,
+        "radius_thickness": 1.0,
+        "rotation_deg": [
+          -0.0,
+          -0.0,
+          -0.0
+        ],
+        "spread": 0.0
+      },
+      "sub_emitters": [
+        {
+          "count": 1,
+          "event": "death",
+          "layer": "layer_1",
+          "probability": 1.0
+        }
+      ]
+    },
+    {
+      "appearance": {
+        "color_keys": [
+          [
+            0.0,
+            1.0,
+            0.8275708303626798,
+            0.28464669032765505
+          ],
+          [
+            0.31999694819562063,
+            1.0,
+            0.6209158623742829,
+            0.06838485415816624
+          ],
+          [
+            0.8,
+            1.0,
+            0.25295007623137683,
+            0.01341174889765847
+          ],
+          [
+            1.0,
+            0.8688993866725532,
+            0.0835351274258047,
+            0.003935939504088967
+          ]
+        ],
+        "color_linear": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "material": {
+          "atlas": [
+            4,
+            1
+          ],
+          "blend": "add",
+          "flipbook": {
+            "cycles": 1.0,
+            "frame": [
+              [
+                0.0,
+                0.0
+              ],
+              [
+                1.0,
+                1.0
+              ]
+            ],
+            "start": 0.0
+          },
+          "pattern": "unity",
+          "src_alpha": true,
+          "texture": "asset_e45e45b080b4fd6716963e26745e92f865d6e039e7b63ff0d77d3bc0ff26673c",
+          "uv_offset": [
+            0.0,
+            0.0
+          ],
+          "uv_scale": [
+            1.0,
+            1.0
+          ]
+        },
+        "opacity": [
+          [
+            0.0,
+            0.66
+          ],
+          [
+            0.31999694819562063,
+            0.86
+          ],
+          [
+            0.8,
+            0.69
+          ],
+          [
+            1.0,
+            0.0
+          ]
+        ],
+        "size": [
+          [
+            0.0,
+            0.75
+          ],
+          [
+            0.18,
+            1.0
+          ],
+          [
+            0.8,
+            0.86
+          ],
+          [
+            1.0,
+            0.46
+          ]
+        ],
+        "size_m": [
+          0.19,
+          0.19
+        ]
+      },
+      "emission": {
+        "acceleration_mps2": [
+          0,
+          -0.0,
+          0
+        ],
+        "bursts": [
+          {
+            "count": 1,
+            "time_s": 0.0
+          }
+        ],
+        "capacity": 32,
+        "count": 1,
+        "delay_s": 0.0,
+        "duration_s": 2.6,
+        "lifetime_s": 0.9,
+        "loop": false,
+        "play_on_awake": false,
+        "rate_per_s": 0.0,
+        "simulation_space": "local",
+        "span_s": 0.0,
+        "speed_mps": 0.32,
+        "start_s": 0.0
+      },
+      "id": "layer_1",
+      "initial_euler_deg": [
+        0,
+        0,
+        0.0
+      ],
+      "motion": {
+        "angular_rad_s": [
+          0,
+          0,
+          0.9
+        ],
+        "gravity_modifier": 0.0
+      },
+      "origin_m": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "parent": "layer_0",
+      "renderer": {
+        "alignment": "view",
+        "depth_write": false,
+        "kind": "billboard",
+        "pivot": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "priority": 1,
+        "sort_bias_m": -0.0
+      },
+      "rotation_xyzw": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "shape": {
+        "align_to_direction": false,
+        "angle_deg": 0.0,
+        "arc_deg": 360.0,
+        "cycles_per_s": 1.0,
+        "forward_z": -1,
+        "kind": "sphere",
+        "mode": "random",
+        "offset_m": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "radius_m": 0.025,
+        "radius_thickness": 1.0,
+        "rotation_deg": [
+          -0.0,
+          -0.0,
+          -0.0
+        ],
+        "spread": 0.0
+      },
+      "sub_emitters": []
+    }
+  ],
+  "resources": [
+    {
+      "encoding": "srgb",
+      "id": "asset_e45e45b080b4fd6716963e26745e92f865d6e039e7b63ff0d77d3bc0ff26673c",
+      "kind": "texture",
+      "sha256": "e45e45b080b4fd6716963e26745e92f865d6e039e7b63ff0d77d3bc0ff26673c",
+      "uri": "assets/e45e45b080b4fd6716963e26745e92f865d6e039e7b63ff0d77d3bc0ff26673c.png"
+    }
+  ],
+  "runtime_contracts": [],
+  "seed": 5237,
+  "source": {
+    "approximations": [
+      {
+        "detail": "Unlit shader mapped by main texture, vertex tint and blend properties only",
+        "layer": "layer_0"
+      },
+      {
+        "detail": "Gradient keys assume sRGB colors and linear-light interpolation",
+        "layer": "layer_0"
+      },
+      {
+        "detail": "Unlit shader mapped by main texture, vertex tint and blend properties only",
+        "layer": "layer_1"
+      },
+      {
+        "detail": "Gradient keys assume sRGB colors and linear-light interpolation",
+        "layer": "layer_1"
+      }
+    ],
+    "mapped_modules": {
+      "layer_0": [
+        "ColorModule",
+        "EmissionModule",
+        "InitialModule",
+        "RotationModule",
+        "ShapeModule",
+        "SizeModule",
+        "SubModule",
+        "UVModule"
+      ],
+      "layer_1": [
+        "ColorModule",
+        "EmissionModule",
+        "InitialModule",
+        "RotationModule",
+        "ShapeModule",
+        "SizeModule",
+        "UVModule"
+      ]
+    },
+    "prefab_sha256": "1bbe7cf5cd31c60f1ad3e09fa42020d79b9ff1aaa547dcd9293f7c605990052a",
+    "profile": "unity_shuriken"
+  },
+  "space": "RH_Y_UP_METRES_LINEAR",
+  "version": 1,
+  "window_s": 5.1
+}

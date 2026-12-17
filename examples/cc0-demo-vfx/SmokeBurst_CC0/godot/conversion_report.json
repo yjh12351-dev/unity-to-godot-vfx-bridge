@@ -1,0 +1,122 @@
+{
+  "approximations": [
+    {
+      "detail": "Gravity assumes project acceleration of -9.81 m/s^2 on world Y",
+      "layer": "layer_0"
+    },
+    {
+      "detail": "Unlit shader mapped by main texture, vertex tint and blend properties only",
+      "layer": "layer_0"
+    },
+    {
+      "detail": "Gradient keys assume sRGB colors and linear-light interpolation",
+      "layer": "layer_0"
+    },
+    {
+      "detail": "Unlit shader mapped by main texture, vertex tint and blend properties only",
+      "layer": "layer_1"
+    },
+    {
+      "detail": "Gradient keys assume sRGB colors and linear-light interpolation",
+      "layer": "layer_1"
+    },
+    {
+      "detail": "Sphere velocity uses a full spread independent of the spawn radius",
+      "layer": "layer_0"
+    },
+    {
+      "detail": "Sphere velocity uses a full spread independent of the spawn radius",
+      "layer": "layer_1"
+    }
+  ],
+  "assets": [
+    {
+      "encoding": "srgb",
+      "id": "asset_69497babae4e53024fb6382b492d884723f220e6c47c82f504454be2786fb05e",
+      "kind": "texture",
+      "sha256": "69497babae4e53024fb6382b492d884723f220e6c47c82f504454be2786fb05e",
+      "uri": "assets/69497babae4e53024fb6382b492d884723f220e6c47c82f504454be2786fb05e.png"
+    },
+    {
+      "encoding": "srgb",
+      "id": "asset_e45e45b080b4fd6716963e26745e92f865d6e039e7b63ff0d77d3bc0ff26673c",
+      "kind": "texture",
+      "sha256": "e45e45b080b4fd6716963e26745e92f865d6e039e7b63ff0d77d3bc0ff26673c",
+      "uri": "assets/e45e45b080b4fd6716963e26745e92f865d6e039e7b63ff0d77d3bc0ff26673c.png"
+    }
+  ],
+  "direction": "unity_shuriken_to_godot4",
+  "effect": "SmokeBurst_CC0",
+  "files_sha256": {
+    "assets/69497babae4e53024fb6382b492d884723f220e6c47c82f504454be2786fb05e.png": "69497babae4e53024fb6382b492d884723f220e6c47c82f504454be2786fb05e",
+    "assets/e45e45b080b4fd6716963e26745e92f865d6e039e7b63ff0d77d3bc0ff26673c.png": "e45e45b080b4fd6716963e26745e92f865d6e039e7b63ff0d77d3bc0ff26673c",
+    "effect.tscn": "00df39fa1a218452e3e97f2b4300c1ee2aa9f33c3d63e42475f09a4917e6a324",
+    "ir.json": "4901435245c0a35bed1c5e48fde8c17e535061ce79f97cf2ae90972d4aadb2bd",
+    "vfx_add_0_srgb.gdshader": "b8f90f638c038cfae2901d62d32b2f152b9cfc99ee12fe79c81c9dcab01ec45c",
+    "vfx_alpha_0_srgb.gdshader": "60e553bdcc6f80f7f1c0636ac55f1d7d2689f9bb3776e8982bb0b67b8ca49ae0"
+  },
+  "format": 1,
+  "ir_digest": "b9849be2260363dcab2393dbdb57c466a24dec09e1d705a17d3605fef1c246d8",
+  "mapped_modules": {
+    "layer_0": [
+      "ColorModule",
+      "EmissionModule",
+      "InitialModule",
+      "RotationModule",
+      "ShapeModule",
+      "SizeModule"
+    ],
+    "layer_1": [
+      "ColorModule",
+      "EmissionModule",
+      "InitialModule",
+      "RotationModule",
+      "ShapeModule",
+      "SizeModule",
+      "UVModule"
+    ]
+  },
+  "native_properties": {
+    "layer_0": [
+      "GPUParticles3D",
+      "ParticleProcessMaterial",
+      "GradientTexture1D",
+      "CurveTexture",
+      "ShaderMaterial",
+      "sphere",
+      "billboard",
+      "alpha",
+      "transform",
+      "texture",
+      "angular_rad_s",
+      "gravity_modifier",
+      "QuadMesh"
+    ],
+    "layer_1": [
+      "GPUParticles3D",
+      "ParticleProcessMaterial",
+      "GradientTexture1D",
+      "CurveTexture",
+      "ShaderMaterial",
+      "sphere",
+      "billboard",
+      "add",
+      "transform",
+      "texture",
+      "atlas",
+      "flipbook",
+      "angular_rad_s",
+      "gravity_modifier",
+      "QuadMesh"
+    ]
+  },
+  "nodes": {
+    "layer_0": "layer_0",
+    "layer_1": "layer_1"
+  },
+  "prefab_sha256": "7382e0ac69aefa46998d935f838832c64213416796413e3b26f3562bc22afae6",
+  "runtime_contracts": [],
+  "scene": "effect.tscn",
+  "scope": "Conversion only. No native comparison, rights clearance or visual approval.",
+  "status": "converted"
+}
