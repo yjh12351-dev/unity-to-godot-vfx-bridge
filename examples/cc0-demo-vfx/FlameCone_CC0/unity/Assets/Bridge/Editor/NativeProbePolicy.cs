@@ -55,6 +55,27 @@ namespace Bridge
             return roots.ToArray();
         }
 
+        // Simulate(withChildren: true) traverses the transform hierarchy as well as
+        // event targets. An independent nested system is already covered by the
+        // outer clock. An event crossing two clocks cannot be replayed safely.
+        internal static int[] SimulationRoots(bool[] active, int[][] links, int[] top)
+        {
+            var independent = Roots(active, links);
+            if (top.Length != active.Length) throw new InvalidOperationException("Invalid hierarchy");
+            var clocks = new List<int>();
+            foreach (int i in independent)
+                if (top[i] == i) clocks.Add(i);
+            var scheduled = new HashSet<int>(clocks);
+            for (int i = 0; i < active.Length; ++i)
+            {
+                if (!active[i]) continue;
+                if (!scheduled.Contains(top[i])) throw new InvalidOperationException("Missing simulation root");
+                foreach (int child in links[i])
+                    if (top[i] != top[child]) throw new InvalidOperationException("Sub-emitter crosses simulation roots");
+            }
+            return clocks.ToArray();
+        }
+
         // Preserve document order even when hierarchy traversal and renderer order differ.
         internal static long[] SystemIds(string prefab)
         {

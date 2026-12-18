@@ -79,9 +79,10 @@ namespace Bridge
             }
             int lit = view.ParticleContribution(path, 3, live.ToArray());
             foreach (var renderer in live) CheckShaders(renderer);
+            Debug.Log($"Shuriken {ms} ms, live particles={count}, lit pixels={lit}, active renderers={live.Count}, " +
+                      "counts={" + string.Join(",", counts) + "}");
             if (count > 0 && lit < NativeProbePolicy.MinimumPixels)
                 throw new InvalidOperationException("Insufficient visible particle contribution");
-            Debug.Log($"Shuriken {ms} ms, live particles={count}, lit pixels={lit}, active renderers={live.Count}");
             return $"{{\"ms\":{ms},\"count\":{count},\"active_renderers\":{live.Count},\"aabb\":{total.Json()}," +
                 "\"counts\":{" + string.Join(",", counts) + "},\"layers\":{" + string.Join(",", layers) + "}}";
         }

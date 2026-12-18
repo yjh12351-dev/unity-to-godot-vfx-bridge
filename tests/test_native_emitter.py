@@ -7,13 +7,16 @@ import sys
 import tempfile
 import unittest
 
+from unittest.mock import Mock
+
+import numpy as np
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from adapters.godot4.native_emitter import emit_native
+from adapters.godot4.native_emitter import _shape, emit_native
 from tests.test_core import make_ir, make_layer
 
 
@@ -55,6 +58,21 @@ class NativeEmitterTests(unittest.TestCase):
                                      bursts=[dict(time_s=.5, count=2)])
         layers[3]['renderer'].update(kind='mesh', mesh='mesh')
         return make_ir(layers=list(reversed(layers)), resources=[self.asset(texture, 'texture'), self.asset(mesh, 'mesh')])
+
+    def test_full_sphere_pairs_each_spawn_with_its_outward_normal(self):
+        for thickness in (0, .5, 1):
+            with self.subTest(thickness=thickness):
+                scene, props, notes = Mock(), {}, []
+                shape = dict(kind='sphere', radius_m=2, radius_thickness=thickness, arc_deg=360,
+                             forward_z=-1, mode='random', rotation_deg=[10, 25, -45])
+                _shape(scene, shape, props, notes.append)
+                self.assertEqual((props['emission_shape'], props['spread'], props['emission_point_count']), (5, 0, 256))
+                points, normals = [call.args[0] for call in scene.points.call_args_list]
+                radii = np.linalg.norm(points, axis=1)
+                self.assertEqual(points.shape, (256, 3))
+                self.assertTrue(np.all((radii >= 2 * (1-thickness) - 1e-6) & (radii <= 2.000001)))
+                np.testing.assert_allclose(points, normals * radii[:, None], atol=1e-6)
+                self.assertIn('directed spawn points', notes[0])
 
     def test_hierarchy_and_resources(self):
         ir = self.fixture()

@@ -21,11 +21,11 @@
       "layer": "layer_0"
     },
     {
-      "detail": "Sphere velocity uses a full spread independent of the spawn radius",
+      "detail": "sphere samples 256 directed spawn points with native random selection",
       "layer": "layer_0"
     },
     {
-      "detail": "Sphere velocity uses a full spread independent of the spawn radius",
+      "detail": "sphere samples 256 directed spawn points with native random selection",
       "layer": "layer_1"
     }
   ],
@@ -42,7 +42,7 @@
   "effect": "SparkFlipbook_CC0",
   "files_sha256": {
     "assets/e45e45b080b4fd6716963e26745e92f865d6e039e7b63ff0d77d3bc0ff26673c.png": "e45e45b080b4fd6716963e26745e92f865d6e039e7b63ff0d77d3bc0ff26673c",
-    "effect.tscn": "c9fb23c48d11b546054e173135e8bba03ee2136846e19b085dd7073fd93995aa",
+    "effect.tscn": "1bd801b576ec971aea256b60be99081135ce5db52cf5e6ab5560b23c6aab714a",
     "ir.json": "ad668fe5e46d298c8c6696171b285f1f7ad1d891e667b92f252e945292a2d7d8",
     "vfx_add_0_srgb.gdshader": "b8f90f638c038cfae2901d62d32b2f152b9cfc99ee12fe79c81c9dcab01ec45c"
   },

@@ -1,48 +1,527 @@
 {
   "captures": {
     "godot": {
-      "reason": "awaiting_fresh_run",
-      "status": "blocked"
+      "repetitions": 2,
+      "status": "pass"
     },
     "unity": {
-      "reason": "awaiting_fresh_run",
-      "status": "blocked"
+      "reason": "RuntimeError",
+      "status": "fail"
     }
   },
   "case": "SparkFlipbook_CC0",
-  "evidence_digest": null,
+  "evidence_digest": "cb3b774cc52cd900a190d123842368cf9277e10948ce18887c5212f0cee1616d",
   "gates": {
     "L1": {
-      "reason": "awaiting_fresh_run",
-      "status": "blocked"
+      "approximations": 7,
+      "contracts": 0,
+      "dependencies": 2,
+      "ir_digest": "c5db73410d293563456b711a80ca580e6cea2937a947ae99a4cd2648e414d396",
+      "layers": 2,
+      "profile": "unity_shuriken",
+      "regenerated_project_files": {
+        "godot": 10,
+        "unity": 27
+      },
+      "resources": 1,
+      "status": "pass"
     },
     "L2": {
       "godot": {
-        "reason": "awaiting_fresh_run",
-        "status": "blocked"
+        "backend": "forward_plus",
+        "bounds_method": "particle_centers",
+        "camera": {
+          "ortho_height_m": 4.0,
+          "pixels": 512.0,
+          "position_m": [
+            0.0,
+            0.0,
+            6.0
+          ],
+          "target_m": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "up": [
+            0.0,
+            1.0,
+            0.0
+          ]
+        },
+        "comparable": true,
+        "digest": "9f15a037e575d7269b7dbb9a78290846ee87abc5785864001be85ae20267e8dd",
+        "frames": [
+          {
+            "aabb": [
+              -0.251815795898438,
+              -0.293472290039063,
+              -0.25360107421875,
+              0.286392211914063,
+              0.25823974609375,
+              0.250167846679688
+            ],
+            "bright_pixels": 5958,
+            "centroid_px": [
+              257.5364861301589,
+              257.3297979032928
+            ],
+            "count": 32,
+            "counts": {
+              "layer_0": 32,
+              "layer_1": 0
+            },
+            "coverage": 0.02272796630859375,
+            "energy": 857.2754924885702,
+            "hue_histogram": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.9868431271399082,
+              0.013156872860091892,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "issues": [],
+            "layers": {
+              "layer_0": [
+                -0.251815795898438,
+                -0.293472290039063,
+                -0.25360107421875,
+                0.286392211914063,
+                0.25823974609375,
+                0.250167846679688
+              ]
+            },
+            "luma_histogram": [
+              0.5193017791205102,
+              0.13309835515273583,
+              0.07871769050016784,
+              0.05824102047667002,
+              0.04817052702249077,
+              0.03121852970795569,
+              0.0256797583081571,
+              0.02836522322927157,
+              0.029036589459550184,
+              0.019973145350788854,
+              0.007217186975495133,
+              0.004867405169519974,
+              0.007049345417925478,
+              0.004531722054380665,
+              0.0018462571332661967,
+              0.002685464921114468
+            ],
+            "magenta_pixels": 0,
+            "ms": 100,
+            "peak": 255
+          },
+          {
+            "aabb": [
+              -0.403167724609375,
+              -0.450820922851563,
+              -0.407989501953125,
+              0.438186645507813,
+              0.41912841796875,
+              0.403884887695313
+            ],
+            "bright_pixels": 10908,
+            "centroid_px": [
+              258.7989164110688,
+              258.2101260129298
+            ],
+            "count": 32,
+            "counts": {
+              "layer_0": 32,
+              "layer_1": 0
+            },
+            "coverage": 0.0416107177734375,
+            "energy": 1168.801106860368,
+            "hue_histogram": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.9955414588257191,
+              0.004458541174280922,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "issues": [],
+            "layers": {
+              "layer_0": [
+                -0.403167724609375,
+                -0.450820922851563,
+                -0.407989501953125,
+                0.438186645507813,
+                0.41912841796875,
+                0.403884887695313
+              ]
+            },
+            "luma_histogram": [
+              0.5997433076640998,
+              0.13843050971763843,
+              0.06692335900256692,
+              0.04757975797579758,
+              0.033736707004033736,
+              0.02585258525852585,
+              0.020993766043270995,
+              0.024019068573524018,
+              0.020443711037770443,
+              0.015126512651265127,
+              0.002841950861752842,
+              0.0019251925192519251,
+              0.0006417308397506417,
+              0.0004583791712504584,
+              0.00055005500550055,
+              0.0007334066740007334
+            ],
+            "magenta_pixels": 0,
+            "ms": 300,
+            "peak": 255
+          },
+          {
+            "aabb": [
+              -0.630218505859375,
+              -0.70220947265625,
+              -0.653854370117188,
+              0.665863037109375,
+              0.661300659179688,
+              0.656753540039063
+            ],
+            "bright_pixels": 12858,
+            "centroid_px": [
+              260.63957439362474,
+              259.5831070400909
+            ],
+            "count": 32,
+            "counts": {
+              "layer_0": 32,
+              "layer_1": 0
+            },
+            "coverage": 0.04904937744140625,
+            "energy": 880.8285835593583,
+            "hue_histogram": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.9747413221380994,
+              0.025258677861900558,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "issues": [],
+            "layers": {
+              "layer_0": [
+                -0.630218505859375,
+                -0.70220947265625,
+                -0.653854370117188,
+                0.665863037109375,
+                0.661300659179688,
+                0.656753540039063
+              ]
+            },
+            "luma_histogram": [
+              0.7254627469279826,
+              0.10623736195364754,
+              0.04705241872764038,
+              0.035619847565717844,
+              0.023409550474412816,
+              0.019909783792191632,
+              0.016954425260538187,
+              0.020143101571006378,
+              0.0022554051952092084,
+              0.0009332711152589828,
+              0.0007777259293824856,
+              0.0005444081505677399,
+              0.0006999533364442371,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "magenta_pixels": 0,
+            "ms": 600,
+            "peak": 255
+          },
+          {
+            "aabb": [
+              -0.932952880859375,
+              -1.045654296875,
+              -0.981658935546875,
+              0.969436645507813,
+              0.984222412109375,
+              0.993911743164063
+            ],
+            "bright_pixels": 12237,
+            "centroid_px": [
+              263.0687456327746,
+              261.4511299439541
+            ],
+            "count": 32,
+            "counts": {
+              "layer_0": 32,
+              "layer_1": 0
+            },
+            "coverage": 0.046680450439453125,
+            "energy": 459.0146171987942,
+            "hue_histogram": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "issues": [],
+            "layers": {
+              "layer_0": [
+                -0.932952880859375,
+                -1.045654296875,
+                -0.981658935546875,
+                0.969436645507813,
+                0.984222412109375,
+                0.993911743164063
+              ]
+            },
+            "luma_histogram": [
+              0.8187464247773147,
+              0.0826182887962736,
+              0.041186565334640844,
+              0.027130832720438015,
+              0.027294271471765955,
+              0.0013892293862874888,
+              0.0005720356296477895,
+              0.001062351883631609,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "magenta_pixels": 0,
+            "ms": 1000,
+            "peak": 255
+          },
+          {
+            "aabb": [
+              -1.03060913085938,
+              -1.28744506835938,
+              -1.2518310546875,
+              1.22529602050781,
+              1.28157043457031,
+              1.23542785644531
+            ],
+            "bright_pixels": 9687,
+            "centroid_px": [
+              267.06569181958264,
+              263.16511910173057
+            ],
+            "count": 32,
+            "counts": {
+              "layer_0": 0,
+              "layer_1": 32
+            },
+            "coverage": 0.036952972412109375,
+            "energy": 641.3516240704615,
+            "hue_histogram": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0018459687308001612,
+              0.9981540312691999,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "issues": [],
+            "layers": {
+              "layer_1": [
+                -1.03060913085938,
+                -1.28744506835938,
+                -1.2518310546875,
+                1.22529602050781,
+                1.28157043457031,
+                1.23542785644531
+              ]
+            },
+            "luma_histogram": [
+              0.7408898523794777,
+              0.09652111076700733,
+              0.04676370393310623,
+              0.03148549602560132,
+              0.02198823165066584,
+              0.0172395994631981,
+              0.015071745638484567,
+              0.014142665427893053,
+              0.015071745638484567,
+              0.0008258490760813461,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "magenta_pixels": 0,
+            "ms": 1600,
+            "peak": 254
+          },
+          {
+            "aabb": null,
+            "bright_pixels": 0,
+            "centroid_px": null,
+            "count": 0,
+            "counts": {
+              "layer_0": 0,
+              "layer_1": 0
+            },
+            "coverage": 0.0,
+            "issues": [],
+            "layers": {},
+            "magenta_pixels": 0,
+            "ms": 2800,
+            "peak": 0
+          },
+          {
+            "aabb": null,
+            "bright_pixels": 0,
+            "centroid_px": null,
+            "count": 0,
+            "counts": {
+              "layer_0": 0,
+              "layer_1": 0
+            },
+            "coverage": 0.0,
+            "issues": [],
+            "layers": {},
+            "magenta_pixels": 0,
+            "ms": 5000,
+            "peak": 0
+          }
+        ],
+        "issues": [],
+        "live_counts": [
+          32,
+          32,
+          32,
+          32,
+          32,
+          0,
+          0
+        ],
+        "profile": "unity_shuriken",
+        "repeat_verified": true,
+        "seed": 5237.0,
+        "self_check_lit": null,
+        "shader_errors": 0,
+        "stability": "repeat",
+        "status": "pass",
+        "strip": "evidence/godot-strip.png",
+        "version": "4.7.2-stable (official)",
+        "window_s": 5.1
       },
-      "reason": "awaiting_fresh_run",
-      "status": "blocked",
+      "status": "fail",
+      "thresholds": {
+        "aabb_tolerance_m": 1e-05,
+        "black_level": 3,
+        "max_pink_pixels": 0,
+        "max_tail_pixels": 0,
+        "min_active_pixels": 50,
+        "min_peak": 12,
+        "pink_g_max": 45,
+        "pink_rb_min": 200
+      },
       "unity": {
-        "reason": "awaiting_fresh_run",
-        "status": "blocked"
+        "reason": "RuntimeError",
+        "status": "fail"
       }
     },
     "L3": {
       "frames": [],
+      "min_extent_m": 0.001,
       "reason": "both_healthy_captures_required",
-      "status": "blocked"
+      "status": "blocked",
+      "thresholds": {
+        "aabb_iou_min": 0.9,
+        "centroid_error_max": 0.025,
+        "color_error_max": 0.1,
+        "count_delta_max": 0,
+        "coverage_error_max": 0.15,
+        "energy_error_max": 0.2,
+        "mask_iou_min": 0.75,
+        "missing_layers_max": 0,
+        "size_error_max": 0.1
+      },
+      "worst_ms": null
     },
     "L4": {
-      "reason": "awaiting_fresh_run",
-      "status": "blocked"
+      "backend": "godot",
+      "budget_passed": true,
+      "ctex_files": 1,
+      "export_verified": true,
+      "max_draw_calls": 16,
+      "max_particles": 128,
+      "package_bytes": 49468,
+      "profile": "unity_shuriken",
+      "sampled_draw_calls_peak": 2,
+      "sampled_live_peak": 32,
+      "slot_capacity": 64,
+      "smoke": {
+        "status": "pass",
+        "systems": 2,
+        "textures": 1
+      },
+      "status": "pass",
+      "tick_hz": 60,
+      "tick_peak_draw_calls": 2,
+      "tick_peak_live": 64,
+      "ticks": 300
     },
     "L5": {
-      "reason": "awaiting_fresh_run",
-      "status": "blocked"
+      "paths": {
+        "godot": 5,
+        "relocate": true,
+        "resources": 1,
+        "status": "pass",
+        "unity": 3
+      },
+      "sanitization": {
+        "files_scanned": 334,
+        "findings": {},
+        "hits": 0,
+        "images": 96,
+        "private_rules": false,
+        "status": "pass"
+      },
+      "status": "pass"
     }
   },
-  "historical_preview": "../preview/receipt.json",
   "index": "../../review-index.json",
   "samples_ms": [
     100,
@@ -53,6 +532,6 @@
     2800,
     5000
   ],
-  "scope": "awaiting_native_verification",
-  "status": "blocked"
+  "scope": "fresh_native_captures",
+  "status": "fail"
 }

@@ -244,6 +244,18 @@ def _validate_capture(data, ir, shuriken):
     fingerprint(data)  # Reject non-finite JSON even in diagnostics.
 
 
+# Match only the warning header and the immediately following accept failure.
+# Keep the localized message, stack and adjacent errors in the scan.
+_PIPE_ACCEPT_WARNING = re.compile(
+    r'(?m)^[ \t]*warn: Unity\.AspNetCore\.NamedPipeSupport\.NamedPipeServer\[0\][ \t]*\r?\n'
+    r'[ \t]+Exception occur(?:r)?ed while accepting client connection: System\.IO\.IOException:')
+_LOG_ERROR = re.compile(r'\bshader error\b|\berror CS\d+|Exception:|\bfatal error\b', re.I)
+
+
+def _editor_log_has_error(text):
+    return bool(_LOG_ERROR.search(_PIPE_ACCEPT_WARNING.sub('', text)))
+
+
 def _capture_once(project: Path, destination: Path, timeout_s: float, shuriken_ir=None) -> Path:
     """Run one GPU editor in a disposable generated project. Retain logs off-tree."""
     editor = os.environ.get('UNITY_EDITOR')
@@ -293,7 +305,7 @@ def _capture_once(project: Path, destination: Path, timeout_s: float, shuriken_i
             save_json(staging / 'Packages/manifest.json', manifest)
         run_case(command, cwd=work, timeout_s=timeout_s, log=work / 'process.log', env=env)
         text = log.read_text('utf8', errors='replace')
-        if re.search(r'(?im)^\s*(?:shader error|.*?\berror CS\d+|.*?Exception:|fatal error)', text):
+        if _editor_log_has_error(text):
             raise RuntimeError('Unity reported an error')
         data = json.loads((output / 'capture.json').read_bytes())
         _validate_capture(data, ir, shuriken)

@@ -1,0 +1,21 @@
+{
+  "action": "Resolve the engine issues before tuning any visual parameters.",
+  "category": "render_health",
+  "engines": {
+    "godot": {
+      "issues": [],
+      "status": "pass"
+    },
+    "unity": {
+      "reason": "RuntimeError",
+      "status": "fail"
+    }
+  },
+  "failing_samples": [],
+  "ir_digest": "c5db73410d293563456b711a80ca580e6cea2937a947ae99a4cd2648e414d396",
+  "status": "fail",
+  "trials": [],
+  "worst_metric": null,
+  "worst_ms": null,
+  "worst_score": null
+}

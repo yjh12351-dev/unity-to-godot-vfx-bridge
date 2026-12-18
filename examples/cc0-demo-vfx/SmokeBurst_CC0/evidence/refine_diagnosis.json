@@ -1,0 +1,85 @@
+{
+  "action": "Isolate the layer and check one scale axis or size curve.",
+  "category": "size",
+  "engines": {
+    "godot": {
+      "issues": [],
+      "status": "pass"
+    },
+    "unity": {
+      "issues": [],
+      "status": "pass"
+    }
+  },
+  "failing_samples": [
+    {
+      "issues": [
+        "aabb_iou",
+        "size_error",
+        "color_error",
+        "color/r",
+        "color/g",
+        "layer/layer_0/aabb_iou",
+        "layer/layer_0/size_error",
+        "layer/layer_1/aabb_iou",
+        "layer/layer_1/size_error"
+      ],
+      "ms": 100,
+      "unmatched_layers": []
+    },
+    {
+      "issues": [
+        "aabb_iou",
+        "size_error",
+        "color_error",
+        "color/r",
+        "color/g",
+        "layer/layer_0/aabb_iou",
+        "layer/layer_0/size_error",
+        "layer/layer_1/aabb_iou",
+        "layer/layer_1/size_error"
+      ],
+      "ms": 300,
+      "unmatched_layers": []
+    },
+    {
+      "issues": [
+        "aabb_iou",
+        "size_error",
+        "mask_iou",
+        "layer/layer_0/aabb_iou",
+        "layer/layer_0/size_error",
+        "layer/layer_1/aabb_iou",
+        "layer/layer_1/size_error"
+      ],
+      "ms": 600,
+      "unmatched_layers": []
+    },
+    {
+      "issues": [
+        "aabb_iou",
+        "size_error",
+        "layer/layer_0/aabb_iou",
+        "layer/layer_0/size_error"
+      ],
+      "ms": 1000,
+      "unmatched_layers": []
+    },
+    {
+      "issues": [
+        "aabb_iou",
+        "size_error",
+        "layer/layer_0/aabb_iou",
+        "layer/layer_0/size_error"
+      ],
+      "ms": 1600,
+      "unmatched_layers": []
+    }
+  ],
+  "ir_digest": "b9849be2260363dcab2393dbdb57c466a24dec09e1d705a17d3605fef1c246d8",
+  "status": "fail",
+  "trials": [],
+  "worst_metric": "layer/layer_0/aabb_iou",
+  "worst_ms": 100,
+  "worst_score": 4.318800399220649
+}

@@ -31,6 +31,16 @@ public static class ProbePolicyTests
         var active = new[] {true, true, true, true};
         Check(NativeProbePolicy.Roots(active, new[] {new[] {1}, new[] {2}, empty, empty})
               .SequenceEqual(new[] {0, 3}), "Nested event system");
+        Check(NativeProbePolicy.SimulationRoots(pair, none, new[] {0, 1}).SequenceEqual(new[] {0, 1}), "Two sibling clocks");
+        Check(NativeProbePolicy.SimulationRoots(pair, none, new[] {0, 0}).SequenceEqual(new[] {0}), "No nested restart");
+        var death = new[] {new[] {1}, empty};
+        Check(NativeProbePolicy.SimulationRoots(pair, death, new[] {0, 0}).SequenceEqual(new[] {0}), "Death child follows parent");
+        Check(NativeProbePolicy.SimulationRoots(active, new[] {new[] {1}, new[] {2}, empty, empty}, new[] {0, 0, 0, 3})
+              .SequenceEqual(new[] {0, 3}), "Event tree and independent sibling");
+        try { NativeProbePolicy.SimulationRoots(pair, death, new[] {0, 1}); throw new Exception("Cross-tree child"); }
+        catch (InvalidOperationException) { ++assertions; }
+        try { NativeProbePolicy.SimulationRoots(pair, none, new[] {1, 0}); throw new Exception("Invalid hierarchy"); }
+        catch (InvalidOperationException) { ++assertions; }
         Reject(active, new[] {new[] {1}, empty, new[] {1}, empty}, "Shared child");
         Reject(active, new[] {new[] {1}, new[] {0}, empty, empty}, "Cycle with another visible root");
         Reject(pair, new[] {new[] {0}, empty}, "Self-cycle");

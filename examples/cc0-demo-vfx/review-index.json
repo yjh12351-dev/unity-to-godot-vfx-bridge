@@ -2,77 +2,77 @@
   "FlameCone_CC0": {
     "approximate": false,
     "eligible_for_release_review": false,
-    "evidence": null,
+    "evidence": "896fdfee9851943da538cb22ad26693c947cab9d38bf69a49e2ce1c043d613b6",
     "gates": {
-      "L1": "blocked",
-      "L2": "blocked",
-      "L3": "blocked",
-      "L4": "blocked",
-      "L5": "blocked"
+      "L1": "pass",
+      "L2": "pass",
+      "L3": "pass",
+      "L4": "pass",
+      "L5": "pass"
     },
     "missing": [],
-    "native_verified": false,
-    "playable": false,
+    "native_verified": true,
+    "playable": true,
     "private_rules": false,
     "reviews": [],
-    "version": "b40743ac75370fc87f460ed8a88df03a541e6ab729f9298e65cb272b0f97063e",
+    "version": "c1f78d2e191524a64175f703db0eb6789bca6f59f8af7604cc069e6ac9b7991f",
     "visual_accepted": false
   },
   "MagicRing_CC0": {
     "approximate": false,
     "eligible_for_release_review": false,
-    "evidence": null,
+    "evidence": "d2b4776e5c38099e2244c92197e041837f11bfbc09c4995fffe102a28f5c81df",
     "gates": {
-      "L1": "blocked",
-      "L2": "blocked",
-      "L3": "blocked",
-      "L4": "blocked",
-      "L5": "blocked"
+      "L1": "pass",
+      "L2": "pass",
+      "L3": "pass",
+      "L4": "pass",
+      "L5": "pass"
     },
     "missing": [],
-    "native_verified": false,
-    "playable": false,
+    "native_verified": true,
+    "playable": true,
     "private_rules": false,
     "reviews": [],
-    "version": "783170bb0fcb3a8edeb850ce52825221cadbd0466854ec295ec5ccb81d7cf9b7",
+    "version": "de5fa72e9ee9fe60f6363ffd23b2224601cbf89badaa8fc7c40b613ce94de29d",
     "visual_accepted": false
   },
   "SmokeBurst_CC0": {
-    "approximate": false,
+    "approximate": true,
     "eligible_for_release_review": false,
-    "evidence": null,
+    "evidence": "9cfd8097b9f4cb06cdfad40825047e832afa42d2a4648f59df50410c920e65e7",
     "gates": {
-      "L1": "blocked",
-      "L2": "blocked",
-      "L3": "blocked",
-      "L4": "blocked",
-      "L5": "blocked"
+      "L1": "pass",
+      "L2": "pass",
+      "L3": "fail",
+      "L4": "pass",
+      "L5": "pass"
     },
     "missing": [],
     "native_verified": false,
-    "playable": false,
+    "playable": true,
     "private_rules": false,
     "reviews": [],
-    "version": "68fe69e7adebad7c69386dc88e8969f06c3dd81eb69824597f5e2ba315f317a7",
+    "version": "7e69d4219274b609ec63469041114e9d38d29dd82684adacdcc5c53d0ae2ad11",
     "visual_accepted": false
   },
   "SparkFlipbook_CC0": {
-    "approximate": false,
+    "approximate": true,
     "eligible_for_release_review": false,
-    "evidence": null,
+    "evidence": "cb3b774cc52cd900a190d123842368cf9277e10948ce18887c5212f0cee1616d",
     "gates": {
-      "L1": "blocked",
-      "L2": "blocked",
+      "L1": "pass",
+      "L2": "fail",
       "L3": "blocked",
-      "L4": "blocked",
-      "L5": "blocked"
+      "L4": "pass",
+      "L5": "pass"
     },
     "missing": [],
     "native_verified": false,
-    "playable": false,
+    "playable": true,
     "private_rules": false,
     "reviews": [],
-    "version": "8c89a943a6a96d5a0cf95793447e65a8a9f1d77e02938d5743df045b6423a4c4",
+    "version": "279a8443fa303ac57803047abd21ff8bbc83ea67c3b8ab7ec5177bf6f18a08ee",
     "visual_accepted": false
   }
 }

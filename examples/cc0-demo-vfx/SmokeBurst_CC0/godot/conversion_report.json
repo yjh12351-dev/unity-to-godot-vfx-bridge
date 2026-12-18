@@ -21,11 +21,11 @@
       "layer": "layer_1"
     },
     {
-      "detail": "Sphere velocity uses a full spread independent of the spawn radius",
+      "detail": "sphere samples 256 directed spawn points with native random selection",
       "layer": "layer_0"
     },
     {
-      "detail": "Sphere velocity uses a full spread independent of the spawn radius",
+      "detail": "sphere samples 256 directed spawn points with native random selection",
       "layer": "layer_1"
     }
   ],
@@ -50,7 +50,7 @@
   "files_sha256": {
     "assets/69497babae4e53024fb6382b492d884723f220e6c47c82f504454be2786fb05e.png": "69497babae4e53024fb6382b492d884723f220e6c47c82f504454be2786fb05e",
     "assets/e45e45b080b4fd6716963e26745e92f865d6e039e7b63ff0d77d3bc0ff26673c.png": "e45e45b080b4fd6716963e26745e92f865d6e039e7b63ff0d77d3bc0ff26673c",
-    "effect.tscn": "00df39fa1a218452e3e97f2b4300c1ee2aa9f33c3d63e42475f09a4917e6a324",
+    "effect.tscn": "1014b279f33b5ac989de9c3521c410f2e05228f31b8d26cea27963ff34d16dd6",
     "ir.json": "4901435245c0a35bed1c5e48fde8c17e535061ce79f97cf2ae90972d4aadb2bd",
     "vfx_add_0_srgb.gdshader": "b8f90f638c038cfae2901d62d32b2f152b9cfc99ee12fe79c81c9dcab01ec45c",
     "vfx_alpha_0_srgb.gdshader": "60e553bdcc6f80f7f1c0636ac55f1d7d2689f9bb3776e8982bb0b67b8ca49ae0"

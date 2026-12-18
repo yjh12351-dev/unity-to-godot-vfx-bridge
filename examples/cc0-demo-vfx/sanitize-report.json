@@ -1,8 +1,8 @@
 {
-  "files_scanned": 267,
-  "findings": {},
+  "status": "pass",
+  "files_scanned": 335,
+  "images": 96,
+  "private_rules": false,
   "hits": 0,
-  "images": 40,
-  "private_rules": true,
-  "status": "pass"
+  "findings": {}
 }

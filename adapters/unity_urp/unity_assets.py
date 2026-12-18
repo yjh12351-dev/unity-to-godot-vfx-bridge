@@ -190,12 +190,15 @@ class Assets:
         self.destination = safe_path(destination) if destination is not None else None
         self.resources = {}
         self.index = None
+        self.ambiguous = {}
+        self._owners = {}
 
     def _index(self):
         def fail(error):
             raise error
 
-        self.index = {}
+        owners = {}
+        malformed = set()
         for directory, dirs, files in os.walk(self.root, onerror=fail):
             for name in dirs:
                 _check_link(Path(directory) / name)
@@ -205,21 +208,41 @@ class Assets:
                 if not name.lower().endswith('.meta'):
                     continue
                 matches = GUID.findall(meta.read_text('utf-8-sig'))
+                if not matches:
+                    continue
+                path = meta.with_suffix('')
+                for guid in set(match.lower() for match in matches):
+                    owners.setdefault(guid, []).append(path)
                 if len(matches) > 1:
-                    raise ValueError('Ambiguous asset GUID in metadata')
-                if matches:
-                    guid = matches[0].lower()
-                    if guid in self.index or guid in self.urp_guids:
-                        raise ValueError('Ambiguous asset GUID')
-                    self.index[guid] = meta.with_suffix('')
+                    malformed.update(match.lower() for match in matches)
+
+        self._owners = {guid: tuple(sorted(paths, key=lambda p: p.relative_to(self.root).as_posix()))
+                        for guid, paths in owners.items()}
+        self.ambiguous = {guid: paths for guid, paths in self._owners.items()
+                          if guid in malformed or len(paths) > 1}
+        self.index = {guid: paths[0] for guid, paths in self._owners.items()
+                      if guid not in self.ambiguous}
+
+    def _raise_ambiguous(self, guid):
+        paths = self.ambiguous.get(guid) or self._owners.get(guid, ())
+        relative = ', '.join(path.relative_to(self.root).as_posix() + '.meta' for path in paths)
+        raise ValueError(f'Ambiguous asset GUID {guid} in {relative}')
 
     def resolve(self, ref):
         if reference_kind(ref) != 'missing_external':
             return None
         if self.index is None:
             self._index()
-        if reference_kind(ref, external_guids=self.index) == 'external':
-            path = safe_path(self.index[str(ref['guid']).lower()])
+        guid = str(ref.get('guid', '')).lower()
+        if guid in self.ambiguous:
+            self._raise_ambiguous(guid)
+        if guid in self.urp_guids:
+            if guid in self._owners:
+                self._raise_ambiguous(guid)
+            return None
+        path = self.index.get(guid)
+        if path is not None:
+            path = safe_path(path)
             if path.is_file():
                 return path
         return None

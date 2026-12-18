@@ -1,0 +1,21 @@
+{
+  "action": "Retain the measured baseline.",
+  "category": "aligned",
+  "engines": {
+    "godot": {
+      "issues": [],
+      "status": "pass"
+    },
+    "unity": {
+      "issues": [],
+      "status": "pass"
+    }
+  },
+  "failing_samples": [],
+  "ir_digest": "b79727ae5cdac61455cb23eff6b4b5b10554e38d8199aae138a351d17b939094",
+  "status": "pass",
+  "trials": [],
+  "worst_metric": "energy_error",
+  "worst_ms": 1600,
+  "worst_score": 0.02307417215771641
+}

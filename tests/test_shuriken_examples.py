@@ -109,6 +109,8 @@ class ShurikenExamples(unittest.TestCase):
                     self.assertNotIn('parent', second)
                     self.assertTrue(extra['play_on_awake'])
                     self.assertEqual(first['appearance']['material']['blend'], 'alpha')
+                    self.assertEqual((main['count'], extra['count']), (16, 16))
+                    self.assertEqual((main['lifetime_s'], extra['lifetime_s']), (2.28, .95))
                     starts = [0, 0]
                 else:
                     event, = first['sub_emitters']
@@ -116,7 +118,10 @@ class ShurikenExamples(unittest.TestCase):
                     self.assertEqual(second['parent'], first['id'])
                     self.assertFalse(extra['play_on_awake'])
                     self.assertLessEqual(main['count'] * event['count'], extra['capacity'])
+                    self.assertEqual((main['lifetime_s'], extra['lifetime_s']), (1.28, .9))
+                    self.assertEqual(main['count'] * event['count'], 32)
                     self.assertLess(main['lifetime_s'], 1.6)
+                    self.assertLess(1.6 - main['lifetime_s'], extra['lifetime_s'])
                     starts = [0, main['lifetime_s']]
                 visible = set()
                 for start, layer in zip(starts, ir['layers']):

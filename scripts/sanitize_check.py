@@ -173,6 +173,8 @@ def scoped_scan(root: Path, private_terms: Path | None = None) -> tuple[dict, st
             if stat.S_ISLNK(info.st_mode) or getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
                 found.add('link')
             elif stat.S_ISDIR(info.st_mode):
+                if path == root / '.git' and (path / 'HEAD').is_file():
+                    continue
                 pending.extend(path.iterdir())
             elif not stat.S_ISREG(info.st_mode) or path == root:
                 found.add('invalid_entry')
@@ -243,7 +245,7 @@ def main():
         try:
             if args.private_terms and args.report.resolve() == args.private_terms.resolve():
                 raise ValueError('Invalid destination')
-            args.report.write_text(report, encoding='utf-8')
+            args.report.write_text(report, encoding='utf-8', newline='\n')
         except (ValueError, OSError):
             parser.exit(2, 'Cannot write report.\n')
     print(report, end='')

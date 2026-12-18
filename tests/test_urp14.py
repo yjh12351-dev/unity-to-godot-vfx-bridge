@@ -59,6 +59,21 @@ class CaptureTests(unittest.TestCase):
             with self.subTest(version=version), self.assertRaisesRegex(ValueError, 'URP'):
                 unity.parse(self.project)
 
+    def test_only_known_pipe_accept_warning_is_nonfatal(self):
+        header = 'warn: Unity.AspNetCore.NamedPipeSupport.NamedPipeServer[0]'
+        detail = '      Exception occured while accepting client connection: System.IO.IOException: closed'
+        block = header + '\r\n' + detail + '\r\n         at System.IO.Pipes.NamedPipeServerStream.WaitForConnectionAsync()'
+        self.assertFalse(unity._editor_log_has_error(block))
+        self.assertFalse(unity._editor_log_has_error(block.replace('\r\n', '\n').replace('occured', 'occurred')))
+        for invalid in (detail, block.replace('warn:', 'fail:'), block.replace('Server[0]', 'Client[0]'),
+                        block.replace('IOException', 'InvalidOperationException'), header + '\nother\n' + detail,
+                        'Shader error in material', 'Build.cs(8): error CS1002', 'NullReferenceException: missing',
+                        'InvalidOperationException: bad sample', 'Fatal error: abort', 'System.IO.IOException: disk'):
+            with self.subTest(invalid=invalid):
+                self.assertTrue(unity._editor_log_has_error(block + '\n' + invalid))
+                self.assertTrue(unity._editor_log_has_error(invalid + '\n' + block))
+        self.assertTrue(unity._editor_log_has_error(header + '\n' + detail + ' NullReferenceException: fatal'))
+
     def test_requested_package_is_confined_to_disposable_copy(self):
         ir = self.fixture()
         requested = '14.2.0-t1'

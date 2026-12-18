@@ -295,7 +295,35 @@ class ShurikenTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_prefab(self.prefab, asset_dir=self.out/'..'/'unsafe')
         self.image('png')
-        with self.assertRaisesRegex(ValueError, 'Ambiguous'):
+        with self.assertRaisesRegex(ValueError, 'Ambiguous asset GUID') as caught:
+            parse_prefab(self.prefab)
+        self.assertIn('PrivateTexture.png.meta, PrivateTexture.tga.meta', str(caught.exception))
+        self.assertNotIn(str(self.root), str(caught.exception))
+
+    def test_unrelated_conflicted_metadata_does_not_change_prefab(self):
+        expected = parse_prefab(self.prefab)
+        folder = self.root / 'Unused'
+        folder.mkdir()
+        (folder / 'Conflict.asset.meta').write_text(
+            '<<<<<<< left\nguid: ' + 'a'*32 + '\n=======\nguid: ' + 'b'*32 + '\n>>>>>>> right\n')
+        for key in ('One', 'Two'):
+            (folder / (key + '.asset.meta')).write_text('guid: ' + 'd'*32)
+        self.assertEqual(parse_prefab(self.prefab), expected)
+
+    def test_referenced_conflict_includes_only_relative_metadata_paths(self):
+        guid = '0'*31 + '2'
+        meta = self.root / 'Nested' / 'Bad.tga.meta'
+        for other in ('b'*32, guid):
+            with self.subTest(other=other):
+                meta.write_text('guid: ' + other + '\nguid: ' + guid + '\n')
+                with self.assertRaisesRegex(ValueError, 'Ambiguous asset GUID') as caught:
+                    parse_prefab(self.prefab)
+                self.assertEqual(str(caught.exception),
+                                 f'Ambiguous asset GUID {guid} in Nested/Bad.tga.meta, PrivateTexture.tga.meta')
+        meta.unlink()
+        mat = self.mat.with_suffix('.mat.meta')
+        mat.write_text(mat.read_text() + '\nguid: ' + 'a'*32)
+        with self.assertRaisesRegex(ValueError, 'Ambiguous asset GUID .* in PrivateMaterial.mat.meta'):
             parse_prefab(self.prefab)
 
     def test_symlink(self):

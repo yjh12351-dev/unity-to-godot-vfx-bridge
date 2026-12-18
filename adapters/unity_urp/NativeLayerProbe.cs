@@ -29,7 +29,16 @@ namespace Bridge
                 for (int j = 0; j < links[i].Length; ++j)
                     links[i][j] = Array.IndexOf(systems, children.GetSubEmitterSystem(j));
             }
-            var roots = NativeProbePolicy.Roots(active, links);
+            var top = new int[systems.Length];
+            var byTransform = new Dictionary<Transform, int>();
+            for (int i = 0; i < systems.Length; ++i) byTransform.Add(systems[i].transform, i);
+            for (int i = 0; i < systems.Length; ++i)
+            {
+                top[i] = i;
+                for (var tr = systems[i].transform.parent; tr; tr = tr.parent)
+                    if (byTransform.TryGetValue(tr, out int ancestor) && active[ancestor]) top[i] = ancestor;
+            }
+            var roots = NativeProbePolicy.SimulationRoots(active, links, top);
             for (int i = 0; i < systems.Length; ++i)
             {
                 if (!active[i]) continue;
@@ -44,7 +53,7 @@ namespace Bridge
             // Seed and clear every system first. Do not overwrite child particles
             // emitted by their parent with an independent, restarted clock.
             foreach (int index in roots)
-                systems[index].Simulate(ms / 1000f, false, true, true);
+                systems[index].Simulate(ms / 1000f, withChildren: true, restart: true, fixedTimeStep: true);
             return systems;
         }
         static string Hierarchy(Transform tr) => (tr.parent ? Hierarchy(tr.parent) + "/" : "") + tr.name;

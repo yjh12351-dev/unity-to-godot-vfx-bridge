@@ -131,11 +131,9 @@ def _shape(scene, sh, p, note):
             p['direction'] = _v(rotation @ [0, 1, 0])
         if any(sh.get('rotation_deg', ZERO)):
             note('Rotated box or edge uses its local bounding box for spawning')
-    elif kind == 'sphere' and sh['arc_deg'] == 360 and sh.get('radius_thickness', 0) in (0, 1) and radius:
-        p.update(emission_shape=1 if sh.get('radius_thickness') else 2, emission_sphere_radius=radius, spread=180)
-        note('Sphere velocity uses a full spread independent of the spawn radius')
     else:
-        # Directed points preserve the correlation between position and initial velocity.
+        # A sphere launches along its local radius even with zero extra direction
+        # randomization. A separate 180-degree cone loses this correlation.
         n = 256
         rng = np.random.default_rng(0)
         phi = np.arange(n) * math.radians(sh['arc_deg']) / n
