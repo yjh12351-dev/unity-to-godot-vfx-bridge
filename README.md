@@ -1,23 +1,40 @@
 # VFX-IR Bridge
 
 [![CI](https://github.com/yjh12351-dev/unity-to-godot-vfx-bridge/actions/workflows/ci.yml/badge.svg)](https://github.com/yjh12351-dev/unity-to-godot-vfx-bridge/actions/workflows/ci.yml)
+[![Latest Release](https://img.shields.io/github/v/release/yjh12351-dev/unity-to-godot-vfx-bridge?label=Release)](https://github.com/yjh12351-dev/unity-to-godot-vfx-bridge/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Demos: CC0 1.0](https://img.shields.io/badge/Demos-CC0%201.0-lightgrey.svg)](examples/cc0-demo-vfx/README.md)
 [![Python 3.11–3.13](https://img.shields.io/badge/Python-3.11%E2%80%933.13-3776AB.svg)](requirements.txt)
 
-[简体中文](README_CN.md) · [Mapping Matrix](docs/engine_mapping_matrix.md) · [Architecture](docs/architecture.md) · [Verification Policy](docs/verification_policy.md) · [Troubleshooting](docs/troubleshooting.md)
+[简体中文](README_CN.md) · [Download Latest Release](https://github.com/yjh12351-dev/unity-to-godot-vfx-bridge/releases/latest) · [Mapping Matrix](docs/engine_mapping_matrix.md) · [Architecture](docs/architecture.md) · [Verification Policy](docs/verification_policy.md) · [Troubleshooting](docs/troubleshooting.md)
 
 **Offline converter from Unity 2022.3 Force Text Shuriken prefabs into native, editable Godot 4 `GPUParticles3D` scenes** — reads YAML/materials/textures as data, never launches Unity, and fails loudly with explicit `runtime_contracts` instead of silently dropping unsupported features.
 
+![MagicRing_CC0 Unity vs Godot comparison](examples/cc0-demo-vfx/MagicRing_CC0/evidence/comparison.png)
+*`MagicRing_CC0` deterministic procedural control — Godot 4.7.2 Forward+ vs Unity/Tuanjie 2022.3.62t19 Direct3D11 (`L1–L5 all pass`, `mask_iou >= 0.9956`, `aabb_iou >= 0.999999`, `color_error <= 0.0014`). See [real Shuriken conversions](#real-shuriken-conversions) below.*
+
 ## Quickstart
 
+**Requirements:** Python 3.11–3.13 · Output targets **Godot 4.x** (tested on **Godot 4.7.2 Forward+**).
+
+> Prefer no-git setup? Download the latest bundle from **[Releases (`v0.3.0` zip)](https://github.com/yjh12351-dev/unity-to-godot-vfx-bridge/releases/latest)**, extract it, and skip the `git clone` line.
+
 ```sh
+git clone https://github.com/yjh12351-dev/unity-to-godot-vfx-bridge.git
+cd unity-to-godot-vfx-bridge
 python -B -m pip install -r requirements.txt
 python -B -m vfx_ir_bridge convert examples/cc0-demo-vfx/SmokeBurst_CC0/unity/Assets/Bridge/Effect.prefab --unity-root examples/cc0-demo-vfx/SmokeBurst_CC0/unity/Assets --name MySmoke --to godot -o ../my-smoke
 python -B -m vfx_ir_bridge verify ../my-smoke
 ```
 
 Copy the entire output directory (`effect.tscn`, `assets/`, generated `.gdshader` files) into your Godot 4 project and edit the `GPUParticles3D` nodes directly. For Unity prefabs using package-owned URP Unlit shaders, pass `--urp-root <local-urp-14-package-dir>`.
+
+## For AI Agents
+
+- **Entry & sanity check:** run `python -B -m unittest discover -s tests -q` (123 offline tests) or `python -B -m vfx_ir_bridge convert ...` + `verify <bundle>` directly from the repo root.
+- **Exit-code contract:** `0` = converted cleanly · `2` = blocked with explicit `runtime_contracts` · `1` = invalid input or I/O error.
+- **On `exit 2`:** always inspect `conversion_report.json` (`runtime_contracts`) and report the exact blocked module/shader — never silently drop layers or guess unsupported properties.
+- **Reference docs:** [Mapping Matrix](docs/engine_mapping_matrix.md) · [Shader Porting Guide](adapters/prompts/shader_translation.md) · [Verification Policy](docs/verification_policy.md).
 
 ## Visual Comparison & Fresh GPU Evidence
 
@@ -39,9 +56,7 @@ Measured on **Godot 4.7.2 Forward+** vs **Unity/Tuanjie 2022.3.62t19 (URP 14.2.0
 
 ![FlameCone_CC0 Unity vs Godot comparison](examples/cc0-demo-vfx/FlameCone_CC0/evidence/comparison.png)
 
-**MagicRing_CC0** — 9-layer concentric ring & spiral dissolve. **L1–L5 all pass** (`mask_iou >= 0.9956`, `aabb_iou >= 0.999999`, `color_error <= 0.0014`).
-
-![MagicRing_CC0 Unity vs Godot comparison](examples/cc0-demo-vfx/MagicRing_CC0/evidence/comparison.png)
+**MagicRing_CC0** — 9-layer concentric ring & spiral dissolve. **L1–L5 all pass** (`mask_iou >= 0.9956`, `aabb_iou >= 0.999999`, `color_error <= 0.0014`) — shown in the hero comparison above.
 
 ## Supported vs Blocked Features
 
