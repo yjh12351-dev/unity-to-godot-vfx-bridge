@@ -7,7 +7,7 @@
 - **Missing URP material:** package shaders are outside Assets. For `Universal Render Pipeline/Particles/Unlit` or `Universal Render Pipeline/Unlit`, use `--urp-root` with the installed package directory containing `package.json`, the shader and its `.meta`. Unsupported shader graphs, extra texture inputs and missing saved blend factors may still block conversion. `VFX_URP_VERSION` controls the editor run, not this lookup.
 - **Bundle changed:** use a new output directory. Run `verify <bundle>` before editor import; imported caches, extra files and edits change the inventory. A demo's `godot/` includes a separate preview host and is checked by `python -B -m scripts.check_examples`.
 - **Blank scene:** the portable scene has no camera. Check the host camera, exposure, transforms, delay and particle lifetime. Use the generated project copies for preview. On a cold GPU start, inspect Birth timing; for a Death child inspect its own counts and capacity rather than the total count. A seed does not synchronize two engines' random number generators.
-- **Historical results:** `preview/` cannot be used for a new review. Run the four authored cases in a fresh writable copy. Never replace missing native images with old ones. Treat a new mismatch as a result, not a reason to relax thresholds.
+- **Historical results:** `preview/` cannot be used for a new review. Run the six authored cases in a fresh writable copy. Never replace missing native images with old ones. Treat a new mismatch as a result, not a reason to relax thresholds.
 
 ## Native checks
 

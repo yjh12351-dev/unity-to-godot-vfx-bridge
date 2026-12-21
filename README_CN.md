@@ -13,9 +13,15 @@
 ![MagicRing_CC0 Unity 与 Godot 双端对比](examples/cc0-demo-vfx/MagicRing_CC0/evidence/comparison.png)
 *`MagicRing_CC0` 程序化确定性对照例 — Godot 4.7.2 Forward+ 对比团结/Unity 2022.3.62t19 Direct3D11（**L1–L5 全通**，`mask_iou >= 0.9956`、`aabb_iou >= 0.999999`、`color_error <= 0.0014`）。真实 Shuriken 预制体转换例见下方[实机双引擎对比](#真实-shuriken-预制体转换例)。*
 
+## `v0.4.0` 更新亮点
+
+- **新增 `UberFXSG` 属性契约 ShaderGraph 离线转译**：独立重写的 Godot 4 `.gdshader` 模板，支持 4 贴图槽（主贴图 `main_texture`、噪波 `detail_noise`、遮罩覆盖 `alpha_override`、流场 `flow`）、双 UV 滚动、流场扭曲、径向羽化与 `CustomDataModule` 动态溶解（零包含第三方源码或贴图）。
+- **新增 2 套原创 CC0 实机粒子示例（共 6 套）**：`PlasmaRing_CC0`（Circle `BurstSpread` + 速度拉伸射线，双引擎对比）与 `ArcaneDissolve_CC0`（`UberFXSG` 4 槽贴图 + `CustomData` 动态溶解全链路，Godot 4.7.2 Forward+ 实机 L1/L2/L4/L5 全通）。
+- **跨平台 CI 与实机加固**：GitHub Actions 已在 Linux（Python 3.11 & 3.12）全绿运行 130 项单测、6 组 CC0 示例重建与全仓脱敏门禁（`0` 命中），并修复 Godot 4 `INSTANCE_CUSTOM.w` 过早溶解、Windows 短路径及跨平台浮点/PNG 校验问题。
+
 ## 快速上手
 
-**环境要求**：Python 3.11–3.13 · 产出面向 **Godot 4.x**（已实测 **Godot 4.7.2 Forward+**）。
+**环境要求**：Python 3.11–3.13（Windows 与 Linux CI 已实测 Python 3.11–3.12）· 产出面向 **Godot 4.x**（已实测 **Godot 4.7.2 Forward+**）。
 
 > 不想用 git？可直接从 **[Releases（`v0.4.0` 压缩包）](https://github.com/yjh12351-dev/unity-to-godot-vfx-bridge/releases/latest)** 下载解压，跳过下面的 `git clone` 即可。
 
@@ -23,8 +29,14 @@
 git clone https://github.com/yjh12351-dev/unity-to-godot-vfx-bridge.git
 cd unity-to-godot-vfx-bridge
 python -B -m pip install -r requirements.txt
+
+# 转换标准 URP Unlit Shuriken 预制体
 python -B -m vfx_ir_bridge convert examples/cc0-demo-vfx/SmokeBurst_CC0/unity/Assets/Bridge/Effect.prefab --unity-root examples/cc0-demo-vfx/SmokeBurst_CC0/unity/Assets --name MySmoke --to godot -o ../my-smoke
 python -B -m vfx_ir_bridge verify ../my-smoke
+
+# 或体验 v0.4.0 新增的 UberFXSG 4 槽溶解 + 流场扭曲预制体
+python -B -m vfx_ir_bridge convert examples/cc0-demo-vfx/ArcaneDissolve_CC0/unity/Assets/Bridge/Effect.prefab --unity-root examples/cc0-demo-vfx/ArcaneDissolve_CC0/unity/Assets --name MyArcane --to godot -o ../my-arcane
+python -B -m vfx_ir_bridge verify ../my-arcane
 ```
 
 将输出的**整个目录**（含 `effect.tscn`、`assets/` 与生成的 `.gdshader`）复制到 Godot 4 工程即可直接编辑 `GPUParticles3D` 节点；若源预制体使用 URP 包内置 Unlit 着色器，可附加 `--urp-root <本地 URP 14 包目录>`。

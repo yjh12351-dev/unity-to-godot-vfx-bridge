@@ -13,9 +13,15 @@
 ![MagicRing_CC0 Unity vs Godot comparison](examples/cc0-demo-vfx/MagicRing_CC0/evidence/comparison.png)
 *`MagicRing_CC0` deterministic procedural control — Godot 4.7.2 Forward+ vs Unity/Tuanjie 2022.3.62t19 Direct3D11 (`L1–L5 all pass`, `mask_iou >= 0.9956`, `aabb_iou >= 0.999999`, `color_error <= 0.0014`). See [real Shuriken conversions](#real-shuriken-conversions) below.*
 
+## What's New in `v0.4.0`
+
+- **`UberFXSG`-contract ShaderGraph support**: independent Godot 4 `.gdshader` rewrite supporting 4 texture slots (`main_texture`, `detail_noise`, `alpha_override`, `flow`), dual UV scrolling, flow distortion, radial feathering, and `CustomDataModule` dynamic dissolve (zero third-party shader source or textures shipped).
+- **2 new original CC0 Shuriken demos (6 total)**: `PlasmaRing_CC0` (Circle `BurstSpread` + velocity-stretched rays, dual-engine comparison) and `ArcaneDissolve_CC0` (full 4-slot `UberFXSG` + `CustomData` dissolve, Godot 4.7.2 Forward+ L1/L2/L4/L5 pass).
+- **Cross-platform CI & hardening**: GitHub Actions CI green on Linux (Python 3.11 & 3.12) across 130 offline tests, 6 CC0 rebuild checks, and full-tree sanitization (`0` hits), plus Godot 4 `INSTANCE_CUSTOM.w` dissolve & Windows path fixes.
+
 ## Quickstart
 
-**Requirements:** Python 3.11–3.13 · Output targets **Godot 4.x** (tested on **Godot 4.7.2 Forward+**).
+**Requirements:** Python 3.11–3.13 (Windows & Linux CI verified on Python 3.11–3.12) · Output targets **Godot 4.x** (tested on **Godot 4.7.2 Forward+**).
 
 > Prefer no-git setup? Download the latest bundle from **[Releases (`v0.4.0` zip)](https://github.com/yjh12351-dev/unity-to-godot-vfx-bridge/releases/latest)**, extract it, and skip the `git clone` line.
 
@@ -23,8 +29,14 @@
 git clone https://github.com/yjh12351-dev/unity-to-godot-vfx-bridge.git
 cd unity-to-godot-vfx-bridge
 python -B -m pip install -r requirements.txt
+
+# Convert a standard URP Unlit Shuriken prefab
 python -B -m vfx_ir_bridge convert examples/cc0-demo-vfx/SmokeBurst_CC0/unity/Assets/Bridge/Effect.prefab --unity-root examples/cc0-demo-vfx/SmokeBurst_CC0/unity/Assets --name MySmoke --to godot -o ../my-smoke
 python -B -m vfx_ir_bridge verify ../my-smoke
+
+# Or convert the v0.4.0 UberFXSG 4-slot dissolve + flow-distortion prefab
+python -B -m vfx_ir_bridge convert examples/cc0-demo-vfx/ArcaneDissolve_CC0/unity/Assets/Bridge/Effect.prefab --unity-root examples/cc0-demo-vfx/ArcaneDissolve_CC0/unity/Assets --name MyArcane --to godot -o ../my-arcane
+python -B -m vfx_ir_bridge verify ../my-arcane
 ```
 
 Copy the entire output directory (`effect.tscn`, `assets/`, generated `.gdshader` files) into your Godot 4 project and edit the `GPUParticles3D` nodes directly. For Unity prefabs using package-owned URP Unlit shaders, pass `--urp-root <local-urp-14-package-dir>`.
