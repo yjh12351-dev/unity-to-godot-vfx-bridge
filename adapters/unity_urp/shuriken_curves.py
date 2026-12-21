@@ -13,21 +13,39 @@ def endpoints(values):
     return [[t, *values[t]] for t in sorted(values)]
 
 
+def _mode(value):
+    return int(value.get('minMaxState', 0)) if isinstance(value, dict) else 0
+
+
+def _constant(value):
+    return [[0, float(value)], [1, float(value)]]
+
+
 def curve(value, loss, field, default=1):
-    """Convert the upper envelope to absolute values. Keep authored knots and sample Hermite spans."""
+    """Decode a Unity MinMaxCurve and refuse ranges the IR cannot preserve."""
     obj = value if isinstance(value, dict) else {}
-    mode = obj.get('minMaxState', 0)
+    mode = _mode(value)
     if mode not in (0, 1, 2, 3):
         loss(field + ' has an unknown MinMaxCurve mode', 'unsupported_module')
-    if mode in (2, 3):
-        loss(field + ' uses the upper curve or scalar of a randomized range')
-    if mode not in (1, 2):
+        mode = 0
+    if mode == 2:
+        # TwoCurves has no per-birth random curve selection in the IR. Keep
+        # the upper curve as a deterministic diagnostic value after blocking.
+        loss(field + ' uses randomized curves', 'unsupported_module')
+    if mode == 3:
+        # TwoConstants is representable only for consumers with explicit IR
+        # lower and upper scalar fields. Other consumers must block.
+        loss(field + ' uses a randomized constant range', 'unsupported_module')
+        low = float(obj.get('minScalar', default))
+        high = float(obj.get('scalar', default))
+        return _constant(max(low, high))
+    if mode == 0:
         scalar = float(obj.get('scalar', default) if isinstance(value, dict) else default if value is None else value)
-        return [[0, scalar], [1, scalar]]
+        return _constant(scalar)
     keys = (obj.get('maxCurve') or {}).get('m_Curve') or []
     if not keys:
         loss(field + ' has no curve keys', 'unsupported_module')
-        return [[0, default], [1, default]]
+        return _constant(default)
     scale = float(obj.get('scalar', 1))
     knots = sorted(keys, key=lambda k: float(k['time']))
     values = {float(k['time']): [float(k['value'])*scale] for k in knots if 0 <= float(k['time']) <= 1}
@@ -65,15 +83,18 @@ def curve(value, loss, field, default=1):
 
 
 def scalar(value, default, loss, field):
-    if isinstance(value, dict) and value.get('minMaxState') in (1, 2):
+    if isinstance(value, dict) and _mode(value) in (1, 2, 3):
         loss(field + ' evaluated at the beginning of the system cycle')
     return curve(value, loss, field, default)[0][1]
 
 
 def bounds(value, default, loss, field):
-    if isinstance(value, dict) and value.get('minMaxState') == 3:
-        pair = float(value.get('minScalar', 0)), float(value.get('scalar', default))
+    mode = _mode(value)
+    if isinstance(value, dict) and mode == 3:
+        pair = float(value.get('minScalar', default)), float(value.get('scalar', default))
         return min(pair), max(pair)
+    if isinstance(value, dict) and mode == 2:
+        loss(field + ' uses randomized curves', 'unsupported_module')
     result = scalar(value, default, loss, field)
     return result, result
 

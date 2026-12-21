@@ -4,13 +4,20 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      unity_local:
+        description: Run the trusted local Unity 2022.3 capture workflow on main
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: read
 
 jobs:
-  verify:
-    name: ${{ matrix.os }} / Python ${{ matrix.python-version }}
+  python:
+    name: Python ${{ matrix.python-version }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -21,6 +28,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v5
@@ -28,10 +37,14 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
 
-      - name: Install dependencies
-        run: |
-          python -B -m pip install --upgrade pip
-          python -B -m pip install -r requirements.txt
+      - name: Install declared dependencies
+        run: python -B -m pip install --upgrade pip
+
+      - name: Install declared dependency ranges
+        run: python -B -m pip install -r requirements.txt
+
+      - name: Install and verify minimum compatible dependency set
+        run: python -B scripts/ci_minimum_deps.py
 
       - name: Run unit tests
         run: python -B -m unittest discover -s tests -q
@@ -41,3 +54,90 @@ jobs:
 
       - name: Run repository sanitization and provenance check
         run: python -B scripts/sanitize_check.py
+
+  csharp-probe-policy:
+    name: C# ProbePolicyTests on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Set up Python for the CI helper
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Compile and run ProbePolicyTests
+        run: python -B scripts/ci_csharp_test.py
+
+  godot-headless-smoke:
+    name: Godot 4.4.1 headless smoke on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python for the CI helper
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Import and load four native demos headlessly
+        run: python -B scripts/ci_godot_smoke.py --install-dir "${{ runner.temp }}/godot-4.4.1"
+
+  unity-local:
+    name: Trusted local Unity 2022.3 capture
+    if: github.event_name == 'workflow_dispatch' && inputs.unity_local == true && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, windows, unity-2022.3]
+    environment: unity-2022-3-local
+
+    steps:
+      - name: Checkout main without stored credentials
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Check trusted local editor tools
+        shell: pwsh
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:UNITY_EDITOR) -or !(Test-Path -LiteralPath $env:UNITY_EDITOR)) {
+            throw "UNITY_EDITOR must point to the installed Unity 2022.3 editor on this trusted runner"
+          }
+          if ([string]::IsNullOrWhiteSpace($env:GODOT_BIN)) {
+            Get-Command godot -ErrorAction Stop | Out-Null
+          } elseif (!(Test-Path -LiteralPath $env:GODOT_BIN)) {
+            throw "GODOT_BIN must point to the installed Godot executable on this trusted runner"
+          }
+
+      - name: Install Python dependencies
+        run: python -B -m pip install -r requirements.txt
+
+      - name: Run the local Unity 2022.3 native capture path
+        env:
+          UNITY_WORK_ROOT: ${{ runner.temp }}\bridge-unity-work
+        run: python -B -m vfx_ir_bridge verify --case all --timeout 300

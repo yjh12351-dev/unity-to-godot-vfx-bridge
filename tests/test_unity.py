@@ -207,15 +207,22 @@ class UnityTests(unittest.TestCase):
     def test_shape_codes_and_continuous_emission(self):
         prefab, _ = self.fixture()
         source = prefab.read_text().replace('rateOverTime: {scalar: 0}', 'rateOverTime: {scalar: 6}')
-        for code, kind in ((4, 'cone'), (10, 'circle'), (13, 'mesh'), (14, 'mesh'), (5, 'box'), (99, 'point')):
+        for code, kind in ((0, 'sphere'), (1, 'sphere'), (2, 'hemisphere'), (3, 'hemisphere'),
+                           (4, 'cone'), (5, 'box'), (6, 'mesh'), (7, 'cone'), (8, 'cone'),
+                           (9, 'cone'), (10, 'circle'), (11, 'circle'), (12, 'edge'),
+                           (13, 'mesh'), (14, 'mesh'), (15, 'box'), (16, 'box'), (17, 'point'),
+                           (18, 'point'), (19, 'point'), (20, 'point'), (99, 'point')):
             with self.subTest(code=code):
                 prefab.write_text(source.replace('type: 12', f'type: {code}'))
                 ir = unity.parse(prefab)
                 layer = ir['layers'][0]
                 self.assertEqual(layer['shape']['kind'], kind)
                 self.assertEqual(layer['emission']['count'], 24)
-                if code == 99:
-                    self.assertTrue(any('Unsupported shape' in x['detail'] for x in ir['runtime_contracts']))
+                if code in (7, 8, 9, 15, 16, 17, 18, 19, 20, 99):
+                    self.assertTrue(any('Unsupported shape' in x['detail'] or 'sampling' in x['detail']
+                                        for x in ir['runtime_contracts']))
+                if code in (6, 13, 14):
+                    self.assertIn('target_mesh', {x['kind'] for x in ir['runtime_contracts']})
 
     def test_missing_mesh_and_material_are_explicit(self):
         prefab, mat = self.fixture()

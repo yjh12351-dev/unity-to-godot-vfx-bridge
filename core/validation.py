@@ -7,7 +7,7 @@ from pathlib import Path
 from graphlib import TopologicalSorter, CycleError
 import numpy as np
 from jsonschema import Draft202012Validator
-from .adapter_base import resolve_contracts
+from .adapter_base import effective_layer_end_times, resolve_contracts
 from .transforms import curve, unit
 
 SCHEMA = json.loads(Path(__file__).with_name('ir_schema.json').read_bytes())
@@ -76,6 +76,20 @@ def validate(ir, root=None, bindings=None, require_complete=True, *, check_files
         em = layer['emission']
         if em.get('lifetime_min_s', 0) > em['lifetime_s']:
             raise ValueError(f'{name}: inverted lifetime range')
+        delay = em.get('delay_s', 0.0)
+        if em.get('start_s', 0.0) < delay:
+            raise ValueError(f'{name}: emission starts before its delay')
+        bursts = em.get('bursts', [])
+        if any(a['time_s'] > b['time_s'] for a, b in zip(bursts, bursts[1:])):
+            raise ValueError(f'{name}: bursts are not ordered')
+        duration = em.get('duration_s')
+        if duration is not None:
+            if any(burst['time_s'] > duration for burst in bursts):
+                raise ValueError(f'{name}: burst is outside the emission duration')
+            if em.get('start_s', 0.0) + em.get('span_s', 0.0) > delay + duration + 1e-9:
+                raise ValueError(f'{name}: emission span exceeds its duration')
+        if em.get('loop') and duration is None:
+            raise ValueError(f'{name}: looping emission needs a finite duration')
         for key in ('opacity', 'size'):
             curve(appearance[key], 0)
             if any(y < 0 or (key == 'opacity' and y > 1) for _, y in appearance[key]):
@@ -100,6 +114,9 @@ def validate(ir, root=None, bindings=None, require_complete=True, *, check_files
             list(TopologicalSorter(graph).static_order())
         except CycleError as exc:
             raise ValueError('Cyclic graph') from exc
+    ends = effective_layer_end_times(ir)
+    if any(math.isfinite(end) and end > ir['window_s'] + 1e-9 for end in ends.values()):
+        raise ValueError('Emission or sub-emitter lifetime exceeds the simulation window')
     missing = resolve_contracts(ir, bindings)
     if missing and require_complete:
         raise ValueError('Unresolved runtime contracts: '+', '.join(c['kind'] for c in missing))

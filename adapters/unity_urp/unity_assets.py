@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from hashlib import sha256
 from io import BytesIO
+import json
 import os
 from pathlib import Path
 import re
@@ -24,28 +25,69 @@ MESHES = {10202: 'cube', 10206: 'cylinder', 10207: 'sphere', 10208: 'capsule', 1
 BLENDS = {(1, 1): 'add', (5, 1): 'add', (5, 10): 'alpha', (1, 10): 'premultiplied', (2, 0): 'multiply'}
 
 
+MAX_YAML_BYTES = 32 << 20
+MAX_META_BYTES = 4 << 20
+MAX_JSON_BYTES = 16 << 20
+MAX_TEXTURE_BYTES = 64 << 20
+MAX_ASSET_BYTES = 1024 << 20
+MAX_YAML_NODES = 500_000
+MAX_YAML_DOCUMENTS = 16_384
+MAX_INDEX_ENTRIES = 500_000
+
+
 def _check_link(path):
+    """Reject symlink/reparse-point entries directly inside an asset/bundle boundary."""
     try:
         info = path.lstat()
     except FileNotFoundError:
-        return
-    if stat.S_ISLNK(info.st_mode) or getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        return None
+    flags = getattr(info, 'st_file_attributes', 0)
+    if stat.S_ISLNK(info.st_mode) or flags & stat.FILE_ATTRIBUTE_REPARSE_POINT:
         raise ValueError('Symlink or reparse point in asset path')
+    return info
 
 
 def safe_path(path):
-    path = Path(path)
-    names = path.parts[1:] if path.anchor else path.parts
-    if (path.drive.startswith('\\\\') or (path.drive and not path.root)
-            or any(part == '..' or ':' in part or (os.name == 'nt' and part.endswith((' ', '.'))) for part in names)):
+    """Normalize a local path without rejecting valid user ancestors (OneDrive, junctions, /var, UNC)."""
+    raw = str(path)
+    if '\x00' in raw:
         raise ValueError('Unsafe asset path')
-    path = path.absolute()
-    for part in (*reversed(path.parents), path):
-        _check_link(part)
-    return path
+    p = Path(raw)
+    if p.drive and not p.drive.startswith('\\\\') and not p.root:
+        raise ValueError('Unsafe asset path')
+    if os.name == 'nt' and p.root and not p.drive:
+        raise ValueError('Unsafe asset path')
+    return p.resolve(strict=False)
+
+
+def read_limited(path, limit=MAX_YAML_BYTES) -> bytes:
+    """Read a regular file up to the given byte limit."""
+    path = safe_path(path)
+    info = path.stat()
+    if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
+        raise ValueError('Expected a regular file within the input size limit')
+    with open(path, 'rb') as stream:
+        data = stream.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError('Expected a regular file within the input size limit')
+    return data
+
+
+def load_json(data, **kwargs):
+    """Decode bounded JSON payloads using stdlib json.loads."""
+    if len(data) > MAX_JSON_BYTES:
+        raise ValueError('JSON size limit exceeded')
+    return json.loads(bytes(data).decode('utf-8-sig'), **kwargs)
+
+
+def _text(path):
+    return read_limited(path, MAX_META_BYTES).decode('utf-8-sig')
 
 
 class _Loader(yaml.SafeLoader):
+    remaining = MAX_YAML_NODES
+    depth = 0
+
     def construct_mapping(self, node, deep=False):
         value = super().construct_mapping(node, deep)
         if len(value) != len(node.value):
@@ -55,11 +97,24 @@ class _Loader(yaml.SafeLoader):
     def compose_node(self, parent, index):
         if self.check_event(yaml.AliasEvent):
             raise ValueError('YAML aliases are not Unity object references')
-        return super().compose_node(parent, index)
+        self.depth += 1
+        self.remaining -= 1
+        if self.depth > 64 or self.remaining < 0:
+            raise ValueError('Unity YAML complexity limit exceeded')
+        node = super().compose_node(parent, index)
+        self.depth -= 1
+        return node
 
 
 def documents(data):
-    parts = HEADER.split(data.decode('utf-8-sig'))
+    if len(data) > MAX_YAML_BYTES:
+        raise ValueError('Unity YAML size limit exceeded')
+    text = data.decode('utf-8-sig')
+    for count, _ in enumerate(HEADER.finditer(text), 1):
+        if count > MAX_YAML_DOCUMENTS:
+            raise ValueError('Unity document count limit exceeded')
+    parts = HEADER.split(text)
+    remaining = MAX_YAML_NODES
     if len(parts) == 1:
         parts = ['', '1', parts[0]]
     seen = set()
@@ -70,7 +125,13 @@ def documents(data):
         # Protect digit-only GUIDs from YAML 1.1 octal and integer resolution.
         body = re.sub(r'(\bguid:\s*)([a-fA-F0-9]{32})\b', r'\1"\2"', body)
         try:
-            obj = yaml.load(body, Loader=_Loader)
+            loader = _Loader(body)
+            loader.remaining = remaining
+            try:
+                obj = loader.get_single_data()
+                remaining = loader.remaining
+            finally:
+                loader.dispose()
         except yaml.YAMLError:
             raise ValueError('Invalid Unity Force Text document') from None
         if not isinstance(obj, dict) or len(obj) != 1:
@@ -124,36 +185,42 @@ def _material(mat):
 
 
 def parse_material(path: Path) -> dict:
-    for _, kind, data in documents(safe_path(path).read_bytes()):
+    for _, kind, data in documents(read_limited(path)):
         if kind == 'Material':
             return _material(data)[0]
     raise ValueError('Expected a Material document')
 
 
 def _texture(path):
-    data = path.read_bytes()
+    data = read_limited(path, MAX_TEXTURE_BYTES)
     formats = {'.png': 'PNG', '.jpg': 'JPEG', '.jpeg': 'JPEG', '.tga': 'TGA'}
     fmt = formats.get(path.suffix.lower())
     if not fmt:
         raise ValueError('Unknown image container')
+    with Image.open(BytesIO(data), formats=[fmt]) as image:
+        if (max(image.size) > 8192 or image.width * image.height > 4096**2
+                or getattr(image, 'n_frames', 1) != 1):
+            raise ValueError('Unsupported image dimensions or animation')
+        if fmt == 'PNG':
+            image.verify()
+        else:
+            image.load()
+            if fmt == 'TGA':
+                output = BytesIO()
+                image.convert('RGBA').save(output, format='PNG')
+                if output.tell() > MAX_TEXTURE_BYTES:
+                    raise ValueError('Encoded texture size limit exceeded')
+                return output.getvalue(), 'png'
     if fmt == 'PNG':
         with Image.open(BytesIO(data), formats=[fmt]) as image:
-            image.verify()
-    with Image.open(BytesIO(data), formats=[fmt]) as image:
-        if image.width * image.height > 4096**2 * 4 or getattr(image, 'n_frames', 1) != 1:
-            raise ValueError('Unsupported image dimensions or animation')
-        image.load()
-        if fmt == 'TGA':
-            output = BytesIO()
-            image.convert('RGBA').save(output, format='PNG')
-            return output.getvalue(), 'png'
+            image.load()
     return data, 'jpg' if fmt == 'JPEG' else 'png'
 
 
 def _particle_shader(path):
     """Recognize a narrow single-pass unlit texture-times-color shader without executing HLSL."""
     try:
-        source = path.read_text('utf-8-sig')
+        source = _text(path)
     except (OSError, UnicodeError):
         return False
     text = re.sub(r'/\*.*?\*/|//[^\n]*', '', source, flags=re.S)
@@ -169,15 +236,15 @@ class Assets:
     """Resolve PPtrs by GUID under one inspected root. Never use serialized file paths."""
 
     def __init__(self, root, destination, *, urp_root=None):
-        self.root = root
+        self.root = safe_path(root)
+        self._stored_bytes = 0
         self.urp_guids = set()
         if urp_root is not None:
             # Package shaders live outside Assets. Only inspect a user-selected local
             # package, never search the host's caches or evaluate shader code.
-            import json
             from .parser_emitter import PACKAGE, is_urp14
             package = safe_path(urp_root)
-            manifest = json.loads(safe_path(package / 'package.json').read_text('utf-8-sig'))
+            manifest = load_json(read_limited(package / 'package.json', MAX_JSON_BYTES))
             if manifest.get('name') != PACKAGE or not is_urp14(manifest.get('version')):
                 raise ValueError('Expected a local Universal Render Pipeline 14 package directory')
             for rel, label in (('Shaders/Particles/ParticlesUnlit.shader', 'Particles/Unlit'),
@@ -185,8 +252,8 @@ class Assets:
                 shader = safe_path(package / rel)
                 metadata = safe_path(shader.with_name(shader.name + '.meta'))
                 if shader.is_file() and metadata.is_file():
-                    ids = GUID.findall(metadata.read_text('utf-8-sig'))
-                    code = shader.read_text('utf-8-sig')
+                    ids = GUID.findall(_text(metadata))
+                    code = _text(shader)
                     if (len(ids) == 1 and re.search(r'\bShader\s+"Universal Render Pipeline/' + label + '"', code)):
                         self.urp_guids.add(ids[0].lower())
             if not self.urp_guids:
@@ -198,27 +265,36 @@ class Assets:
         self._owners = {}
 
     def _index(self):
-        def fail(error):
-            raise error
-
         owners = {}
         malformed = set()
-        for directory, dirs, files in os.walk(self.root, onerror=fail):
-            for name in dirs:
-                _check_link(Path(directory) / name)
-            for name in files:
-                meta = Path(directory) / name
-                _check_link(meta)
-                if not name.lower().endswith('.meta'):
-                    continue
-                matches = GUID.findall(meta.read_text('utf-8-sig'))
-                if not matches:
-                    continue
-                path = meta.with_suffix('')
-                for guid in set(match.lower() for match in matches):
-                    owners.setdefault(guid, []).append(path)
-                if len(matches) > 1:
-                    malformed.update(match.lower() for match in matches)
+        entries = total = 0
+        pending = [self.root]
+        while pending:
+            directory = safe_path(pending.pop())
+            with os.scandir(directory) as children:
+                for child in children:
+                    entries += 1
+                    if entries > MAX_INDEX_ENTRIES:
+                        raise ValueError('Asset index entry limit exceeded')
+                    meta = Path(child.path)
+                    info = _check_link(meta)
+                    if info is None:
+                        raise ValueError('Asset index changed during scan')
+                    if stat.S_ISDIR(info.st_mode):
+                        pending.append(meta)
+                        continue
+                    if not child.name.lower().endswith('.meta'):
+                        continue
+                    data = read_limited(meta, min(MAX_META_BYTES, MAX_ASSET_BYTES - total))
+                    total += len(data)
+                    matches = GUID.findall(data.decode('utf-8-sig'))
+                    if len(matches) > 64:
+                        raise ValueError('Metadata GUID limit exceeded')
+                    path = meta.with_suffix('')
+                    for guid in set(match.lower() for match in matches):
+                        owners.setdefault(guid, []).append(path)
+                    if len(matches) > 1:
+                        malformed.update(match.lower() for match in matches)
 
         self._owners = {guid: tuple(sorted(paths, key=lambda p: p.relative_to(self.root).as_posix()))
                         for guid, paths in owners.items()}
@@ -256,16 +332,25 @@ class Assets:
         key = 'asset_' + digest
         uri = f'assets/{digest}.{ext}'
         record = dict(id=key, kind=kind, uri=uri, sha256=digest, encoding=encoding)
+        if key not in self.resources:
+            self._stored_bytes += len(data)
+            if self._stored_bytes > MAX_ASSET_BYTES:
+                raise ValueError('Staged asset size limit exceeded')
         if self.resources.setdefault(key, record) != record:
             raise ValueError('Conflicting interpretations of one resource')
         if self.destination is not None:
+            assets_dir = self.destination / 'assets'
+            _check_link(self.destination)
+            _check_link(assets_dir)
             path = safe_path(self.destination / uri)
+            if not path.is_relative_to(self.destination):
+                raise ValueError('Unsafe asset destination')
             path.parent.mkdir(parents=True, exist_ok=True)
             try:
                 with path.open('xb') as stream:
                     stream.write(data)
             except FileExistsError:
-                if path.read_bytes() != data:
+                if read_limited(path, MAX_TEXTURE_BYTES) != data:
                     raise ValueError('Content-addressed destination has conflicting bytes')
         return key
 
@@ -298,7 +383,7 @@ class Assets:
         except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
             loss('Main texture has an unsupported or corrupt image format', 'external_resource')
             return
-        meta = path.with_name(path.name + '.meta').read_text('utf-8-sig')
+        meta = _text(path.with_name(path.name + '.meta'))
         linear = re.search(r'^\s*sRGBTexture:\s*0\s*$', meta, re.M)
         profile[slot] = self._store('texture', data, ext, 'linear' if linear else 'srgb')
         if re.search(r'^\s*(?:convertToNormalMap: 1|alphaUsage: [02]|textureShape: [2-9])\s*$', meta, re.M):
@@ -313,7 +398,7 @@ class Assets:
             path = self.resolve(ref)
             if path and path.suffix.lower() == '.mat':
                 try:
-                    mat = next((d for fid, kind, d in documents(path.read_bytes())
+                    mat = next((d for fid, kind, d in documents(read_limited(path))
                                 if kind == 'Material' and fid == file_id(ref)), None)
                 except (ValueError, OSError):
                     loss('Material is unreadable or not valid Force Text', 'external_resource')

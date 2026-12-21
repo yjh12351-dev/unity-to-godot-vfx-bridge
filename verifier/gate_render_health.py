@@ -10,9 +10,10 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from core.adapter_base import SAMPLES, assert_sample_window
+from core.adapter_base import SAMPLES, active_samples, assert_sample_window
 
-ACTIVE = SAMPLES[:-2]
+
+ACTIVE = set(SAMPLES[:-2])
 THRESHOLDS = dict(black_level=3, min_active_pixels=50, min_peak=12,
                   pink_rb_min=200, pink_g_max=45, max_pink_pixels=0,
                   max_tail_pixels=0, aabb_tolerance_m=1e-5)
@@ -258,6 +259,11 @@ def _sheet(path, title, images, engines, report):
 
 def inspect(ir, case_dir: Path):
     """Read each PNG once so measurements and review sheets use the same bytes."""
+    global ACTIVE
+    try:
+        ACTIVE = active_samples(ir)
+    except (KeyError, TypeError, ValueError):
+        ACTIVE = set(SAMPLES[:-2])
     root = Path(case_dir) / 'evidence'
     report = dict(thresholds=THRESHOLDS.copy(), samples_ms=list(SAMPLES))
     images, rows = {}, {}

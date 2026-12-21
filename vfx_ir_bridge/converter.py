@@ -1,7 +1,9 @@
 """Stage a portable scene or return a machine-readable refusal, never a silent fallback."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 from hashlib import sha256
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -11,7 +13,9 @@ import stat
 import tempfile
 import time
 
-from adapters.unity_urp.unity_assets import safe_path
+from adapters.unity_urp.unity_assets import (
+    MAX_ASSET_BYTES, MAX_JSON_BYTES, MAX_YAML_BYTES, load_json, read_limited, safe_path,
+)
 from adapters.unity_urp.unity_yaml import parse_prefab, UnsupportedPrefab
 from core.adapter_base import fingerprint, save_json
 from core.validation import validate
@@ -20,35 +24,95 @@ REPORT = 'conversion_report.json'
 ASSET = re.compile(r'assets/([0-9a-f]{64})\.(png|jpg|obj)')
 
 
+MAX_BUNDLE_ENTRIES = 16_384
+MAX_BUNDLE_DEPTH = 32
+MAX_FILE_BYTES = 64 << 20
+
+
+def _bundle_path(path):
+    """Only output and verification accept an initial run of parents."""
+    path = Path(path)
+    if path.parts[:1] != ('..',):
+        return safe_path(path)
+    base = safe_path(Path.cwd())
+    for i, name in enumerate(path.parts):
+        if name != '..':
+            if any(':' in part for part in path.parts[i:]):
+                raise ValueError('Unsafe bundle path')
+            return safe_path(base.joinpath(*path.parts[i:]))
+        base = base.parent
+    return base
+
+
+def _unchanged(path, original):
+    if not os.path.samestat(safe_path(path).lstat(), original):
+        raise ValueError('Path changed during conversion or verification')
+
+
+@contextmanager
+def _temporary(prefix, parent=None):
+    # Never recurse into a replacement directory during error cleanup.
+    directory = safe_path(tempfile.mkdtemp(prefix=prefix, dir=parent))
+    original = directory.lstat()
+    try:
+        yield directory
+    finally:
+        _unchanged(directory, original)
+        shutil.rmtree(directory)
+
+
+def _new_output(path, roots):
+    # Compare directory identities as well as spellings (Windows short names).
+    if safe_path(path).exists():
+        raise FileExistsError('Choose a new output directory')
+    for parent in path.parents:
+        try:
+            info = parent.lstat()
+        except FileNotFoundError:
+            continue
+        if any(os.path.samestat(info, root) for root in roots):
+            raise ValueError('Choose an output outside the source and URP package')
+
+
 def _read(path):
     def unique(pairs):
         data = dict(pairs)
         if len(data) != len(pairs):
             raise ValueError('Duplicate JSON entry')
         return data
-    return json.loads(path.read_bytes(), object_pairs_hook=unique)
-
-
-def _reject_link(path):
-    info = path.lstat()
-    if stat.S_ISLNK(info.st_mode) or getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-        raise ValueError('Linked assets or output are not portable')
+    return load_json(read_limited(path, MAX_JSON_BYTES), object_pairs_hook=unique)
 
 
 def inventory(root):
+    root = _bundle_path(root)
     result = {}
-    pending = [root]
+    total = entries = 0
+    pending = [(root, 0)]
     while pending:
-        path = pending.pop()
-        _reject_link(path)
-        if path.is_dir():
-            pending.extend(path.iterdir())
-        elif path.is_file():
-            rel = path.relative_to(root).as_posix()
-            if rel != REPORT:
-                result[rel] = sha256(path.read_bytes()).hexdigest()
-        else:
-            raise ValueError('Unsupported bundle entry')
+        directory, depth = pending.pop()
+        before = safe_path(directory).lstat()
+        if not stat.S_ISDIR(before.st_mode):
+            raise ValueError('Expected a bundle directory')
+        with os.scandir(directory) as children:
+            for child in children:
+                entries += 1
+                if entries > MAX_BUNDLE_ENTRIES or depth >= MAX_BUNDLE_DEPTH:
+                    raise ValueError('Bundle entry or depth limit exceeded')
+                path = safe_path(child.path)
+                info = path.lstat()
+                if stat.S_ISDIR(info.st_mode):
+                    pending.append((path, depth + 1))
+                    continue
+                if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                    raise ValueError('Unsupported or linked bundle entry')
+                rel = path.relative_to(root).as_posix()
+                limit = MAX_JSON_BYTES if path.suffix.lower() == '.json' else MAX_FILE_BYTES
+                data = read_limited(path, min(limit, MAX_ASSET_BYTES - total))
+                total += len(data)
+                if rel != REPORT:
+                    result[rel] = sha256(data).hexdigest()
+                del data
+        _unchanged(directory, before)
     return dict(sorted(result.items()))
 
 
@@ -81,14 +145,14 @@ def _report(ir, folder, rendered):
 
 
 def _dependencies(folder):
-    text = (folder / 'effect.tscn').read_text('utf8')
+    text = read_limited(folder / 'effect.tscn', MAX_FILE_BYTES).decode('utf8')
     if not re.search(r'^\[node [^\n]*type="Node3D"', text, re.M):
         raise ValueError('Missing native scene root')
     refs = re.findall(r'^\[ext_resource [^\n]*?path="([^"]+)"', text, re.M)
     for ref in refs:
         if ':' in ref or '\\' in ref or ref.startswith('/') or '..' in ref.split('/'):
             raise ValueError('Non-relocatable scene reference')
-        if not (folder / ref).is_file():
+        if not safe_path(folder / ref).is_file():
             raise ValueError('Missing scene dependency')
     return len(refs)
 
@@ -98,6 +162,8 @@ def _emit(ir, folder):
     # Canonicalize before scene emission, including order-dependent mapping diagnostics.
     ir = json.loads(json.dumps(ir, sort_keys=True, allow_nan=False))
     _sources(ir)
+    if inventory(folder) != {asset['uri']: asset['sha256'] for asset in ir['resources']}:
+        raise ValueError('Unexpected files before native emission')
     validate(ir, folder, require_complete=False)
     rendered = {}
     if not ir['runtime_contracts']:
@@ -113,58 +179,64 @@ def _emit(ir, folder):
                 raise ValueError('Native layer coverage mismatch')
             _dependencies(folder)
     validate(ir, folder, require_complete=False)
-    save_json(folder / 'ir.json', ir)
+    save_json(safe_path(folder / 'ir.json'), ir)
     report = _report(ir, folder, rendered)
-    save_json(folder / REPORT, report)
+    save_json(safe_path(folder / REPORT), report)
     return report
 
 
 def convert(prefab: Path, unity_root: Path, target: Path, *, name=None, urp_root=None):
     """Never import into the user's Unity project, merge with an old folder, or run source code."""
-    prefab, unity_root, target = map(Path, (prefab, unity_root, target))
-    if target.exists() or target.is_symlink():
-        raise FileExistsError('Choose a new output directory')
-    if not unity_root.is_dir() or not prefab.is_file() or prefab.suffix.lower() != '.prefab':
+    prefab, base = safe_path(prefab), safe_path(unity_root)
+    target = _bundle_path(target)
+    if not base.is_dir() or not prefab.is_file() or prefab.suffix.lower() != '.prefab':
         raise ValueError('Expected a text prefab and its Assets directory')
-    _reject_link(unity_root)
-    _reject_link(prefab)
-    base = safe_path(unity_root)
-    prefab_clean = safe_path(prefab)
-    target_clean = safe_path(target)
-    if not prefab_clean.is_relative_to(base) or target_clean.is_relative_to(base):
+    source = prefab.lstat()
+    if source.st_size > MAX_YAML_BYTES:
+        raise ValueError('Prefab size limit exceeded')
+    if not prefab.is_relative_to(base) or target.is_relative_to(base):
         raise ValueError('The prefab must be under the given source root and the output outside it')
     if name is not None and not re.fullmatch('[A-Za-z][A-Za-z0-9_-]{0,95}', name):
         raise ValueError('Use a short ASCII effect ID')
-    if urp_root is not None and target_clean.is_relative_to(safe_path(urp_root)):
-        raise ValueError('Choose an output outside the URP package')
-    # Permit a sibling such as ../output without following junctions or symlinks.
-    clean = target_clean
-    # Windows Path.resolve() may canonicalize an otherwise safe temporary
-    # path to an 8.3 alias.  safe_path has already rejected links and unsafe
-    # components, so compare normalized absolute spellings here.
-    if os.path.normcase(str(clean)) != os.path.normcase(os.path.abspath(target)):
-        raise ValueError('Ambiguous output path')
-    target = clean
+    roots = {base: base.lstat()}
+    if urp_root is not None:
+        urp_root = safe_path(urp_root)
+        if target.is_relative_to(urp_root):
+            raise ValueError('Choose an output outside the URP package')
+        roots[urp_root] = urp_root.lstat()
+    _new_output(target, roots.values())
     target.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix='.convert-', dir=target.parent) as tmp:
-        bundle = Path(tmp) / 'result'
+    _new_output(target, roots.values())
+    parent = target.parent.lstat()
+    with _temporary('.convert-', target.parent) as tmp:
+        bundle = safe_path(tmp / 'result')
         bundle.mkdir()
+        staged = bundle.lstat()
+        _unchanged(prefab, source)
         try:
             ir = parse_prefab(prefab, base, asset_dir=bundle, urp_root=urp_root)
         except UnsupportedPrefab as exc:
             gap = dict(id='no_shuriken', layer=None, kind='unsupported_module', status='missing', on_missing='block',
                        detail=str(exc))
             report = dict(format=1, direction='unity_shuriken_to_godot4', status='blocked', scene=None,
-                          prefab_sha256=sha256(prefab.read_bytes()).hexdigest(), mapped_modules={},
+                          prefab_sha256=sha256(read_limited(prefab)).hexdigest(), mapped_modules={},
                           native_properties={}, nodes={}, approximations=[], runtime_contracts=[gap], assets=[], files_sha256={})
-            save_json(bundle / REPORT, report)
+            _unchanged(bundle, staged)
+            save_json(safe_path(bundle / REPORT), report)
         else:
+            _unchanged(bundle, staged)
             if name:
                 ir['id'] = name
             report = _emit(ir, bundle)
-        if target.exists() or target.is_symlink():
-            raise FileExistsError('Destination changed while converting')
         for attempt in range(6):
+            if inventory(bundle) != report['files_sha256'] or _read(bundle / REPORT) != report:
+                raise ValueError('Staged files changed during conversion')
+            _unchanged(prefab, source)
+            for root, original in roots.items():
+                _unchanged(root, original)
+            _unchanged(target.parent, parent)
+            _unchanged(bundle, staged)
+            _new_output(target, roots.values())
             try:
                 bundle.rename(target)
                 break
@@ -177,9 +249,18 @@ def convert(prefab: Path, unity_root: Path, target: Path, *, name=None, urp_root
 
 def verify_bundle(folder: Path, *, preview=False):
     """Check file closure and reproduce native output from the staged source assets."""
-    folder = Path(folder)
-    seen = inventory(folder)
+    folder = _bundle_path(folder)
+    original = folder.lstat()
+    snapshot = inventory(folder)
+    seen = snapshot.copy()
     report = _read(folder / REPORT)
+
+    def finish(**result):
+        _unchanged(folder, original)
+        if inventory(folder) != snapshot or _read(folder / REPORT) != report:
+            raise ValueError('Bundle changed during verification')
+        return result
+
     if report.get('format') != 1 or report.get('direction') != 'unity_shuriken_to_godot4':
         raise ValueError('Wrong bundle format')
     if report.get('status') == 'blocked':
@@ -188,15 +269,17 @@ def verify_bundle(folder: Path, *, preview=False):
             raise ValueError('Inconsistent blocked bundle')
         if 'ir.json' in seen:
             ir = _read(folder / 'ir.json')
-            validate(ir, folder, require_complete=False)
+            validate(ir, require_complete=False, check_files=False)
             _sources(ir)
+            if any(seen.get(a['uri']) != a['sha256'] for a in ir['resources']):
+                raise ValueError('Unexpected blocked asset digest')
             expected = {'ir.json', *(asset['uri'] for asset in ir['resources'])}
             if (not ir['runtime_contracts'] or set(seen) != expected or ir.get('source', {}).get('profile') != 'unity_shuriken' or
                     fingerprint(report) != fingerprint(_report(ir, folder, {}))):
                 raise ValueError('Blocked report and IR differ')
         elif seen or report['assets'] or report['nodes'] or report['mapped_modules'] or report['native_properties']:
             raise ValueError('Unsupported source must not contain generated output')
-        return dict(status='blocked', runtime_contracts=report['runtime_contracts'])
+        return finish(status='blocked', runtime_contracts=report['runtime_contracts'])
     if preview:
         from adapters.godot4.native_capture import host_files
         for key, data in host_files().items():
@@ -205,29 +288,35 @@ def verify_bundle(folder: Path, *, preview=False):
     if seen != report['files_sha256']:
         raise ValueError('Unexpected, missing or changed bundle file')
     ir = _read(folder / 'ir.json')
-    validate(ir, folder)
+    validate(ir, require_complete=False, check_files=False)
     _sources(ir)
     if ir.get('source', {}).get('profile') != 'unity_shuriken' or report['ir_digest'] != fingerprint(ir):
         raise ValueError('Wrong conversion profile or stale IR')
-    with tempfile.TemporaryDirectory(prefix='verify-native-') as tmp:
-        scratch = Path(tmp)
+    with _temporary('verify-native-') as scratch:
         for asset in ir['resources']:
-            dest = scratch / asset['uri']
+            uri = asset['uri']
+            if seen.get(uri) != asset['sha256']:
+                raise ValueError('Unexpected staged asset digest')
+            dest = safe_path(scratch / uri)
             dest.parent.mkdir(parents=True, exist_ok=True)
+            data = read_limited(folder / uri, MAX_FILE_BYTES)
+            if sha256(data).hexdigest() != asset['sha256']:
+                raise ValueError('Asset changed while verifying')
+            with safe_path(dest).open('xb') as stream:
+                stream.write(data)
             if asset['kind'] == 'mesh':
                 from adapters.godot4.mesh_asset import load_mesh
-                obj = (folder / asset['uri']).read_bytes()
                 if not all(line.startswith((b'v ', b'vt ', b'vn ', b'f ')) and
-                           re.fullmatch(rb'[vntf0-9eE+./ -]+', line) for line in obj.splitlines()):
+                           re.fullmatch(rb'[vntf0-9eE+./ -]+', line.rstrip(b'\r\n')) for line in BytesIO(data)):
                     raise ValueError('Only geometry data is allowed in staged models')
-                load_mesh(folder / asset['uri'])
+                load_mesh(dest)
             else:
                 from adapters.unity_urp.unity_assets import _texture
-                _texture(folder / asset['uri'])
-            shutil.copyfile(folder / asset['uri'], dest)
+                _texture(dest)
+        validate(ir, scratch)
         regenerated = _emit(ir, scratch)
         if fingerprint(regenerated) != fingerprint(report):
             raise ValueError('Regenerated scene or report differs')
-    return dict(status='pass', checks='schema, hashes, resource closure and deterministic regeneration',
-                effect=ir['id'], layers=len(ir['layers']), files=len(seen)+1, dependencies=_dependencies(folder),
-                approximations=len(report['approximations']), runtime_contracts=[])
+    return finish(status='pass', checks='schema, hashes, resource closure and deterministic regeneration',
+                  effect=ir['id'], layers=len(ir['layers']), files=len(seen)+1, dependencies=_dependencies(folder),
+                  approximations=len(report['approximations']), runtime_contracts=[])

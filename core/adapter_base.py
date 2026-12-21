@@ -1,6 +1,7 @@
 """Portable bridge interfaces, dependencies, per-case watchdog and review index."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass, asdict
 from hashlib import sha256
 import json
@@ -47,13 +48,133 @@ def resolve_contracts(ir, bindings=None):
     return missing
 
 
+def effective_layer_end_times(ir):
+    """Return worst-case visible end times, including sub-emitter event offsets."""
+    layers = {layer['id']: layer for layer in ir.get('layers', [])}
+    active = set()
+    finished = {}
+
+    def end(name):
+        if name in finished:
+            return finished[name]
+        if name in active:
+            raise ValueError('Cyclic graph')
+        active.add(name)
+        layer = layers[name]
+        emission = layer['emission']
+        if emission.get('loop'):
+            value = math.inf
+        else:
+            birth_end = emission['start_s'] + emission['span_s']
+            if emission.get('bursts'):
+                birth_end = max(birth_end, emission.get('delay_s', 0.0)
+                                 + max(burst['time_s'] for burst in emission['bursts']))
+            value = birth_end + emission['lifetime_s']
+            for event in layer.get('sub_emitters', []):
+                child = event.get('layer')
+                if child not in layers:
+                    continue
+                trigger = birth_end
+                if event.get('event') == 'death':
+                    trigger += emission['lifetime_s']
+                elif event.get('event') in ('collision', 'trigger'):
+                    trigger = math.inf
+                value = max(value, trigger + end(child))
+        active.remove(name)
+        finished[name] = value
+        return value
+
+    return {name: end(name) for name in layers}
+
+
+def active_samples(ir, times=SAMPLES):
+    """Return sample times where at least one possible emission is alive."""
+    layers = {layer['id']: layer for layer in ir.get('layers', [])}
+    parents = {name: [] for name in layers}
+    for parent, layer in layers.items():
+        for event in layer.get('sub_emitters', []):
+            child = event.get('layer')
+            if child in parents:
+                parents[child].append((parent, event.get('event')))
+
+    def local_birth_windows(emission):
+        delay = emission.get('delay_s', 0.0)
+        start = emission.get('start_s', 0.0)
+        span = emission.get('span_s', 0.0)
+        bursts = emission.get('bursts') or []
+        windows = []
+        # Rate/continuous emission and burst emission can coexist. Keep the
+        # interval whenever it is present, then add each discrete burst.
+        if not bursts or emission.get('rate_per_s', 0.0) or span:
+            windows.append((start, math.inf if emission.get('loop') else start + span))
+        windows.extend((delay + burst['time_s'], delay + burst['time_s']) for burst in bursts)
+        return windows
+
+    cached = {}
+
+    def birth_windows(name, active=None):
+        if name in cached:
+            return cached[name]
+        active = set() if active is None else active
+        if name in active:
+            raise ValueError('Cyclic graph')
+        active.add(name)
+        emission = layers[name].get('emission', {})
+        if not parents[name]:
+            result = local_birth_windows(emission)
+        else:
+            result = []
+            for parent, event in parents[name]:
+                parent_emission = layers[parent].get('emission', {})
+                for parent_start, parent_end in birth_windows(parent, active):
+                    if event == 'death':
+                        offset = parent_emission.get('lifetime_s', 0.0)
+                    elif event in ('collision', 'trigger'):
+                        result.append((math.inf, math.inf))
+                        continue
+                    else:
+                        offset = 0.0
+                    for child_start, child_end in local_birth_windows(emission):
+                        result.append((parent_start + offset + child_start,
+                                       parent_end + offset + child_end))
+        active.remove(name)
+        cached[name] = result
+        return result
+
+    effective_layer_end_times(ir)  # Validate graph and preserve the shared timing contract.
+    active = set()
+    for name, layer in layers.items():
+        emission = layer.get('emission', {})
+        if not emission.get('play_on_awake', True) and not parents[name]:
+            continue
+        windows = birth_windows(name)
+        lifetime = emission.get('lifetime_s', 0.0)
+        for ms in times:
+            second = ms / 1000
+            if any(start <= second < end + lifetime for start, end in windows):
+                active.add(ms)
+    return active
+
+
+@contextmanager
+def _exclusive_lock(path):
+    """Create a fail-closed single-writer lock and remove only our own lock."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    try:
+        yield path
+    finally:
+        os.close(descriptor)
+        path.unlink(missing_ok=True)
+
+
 def assert_sample_window(ir, times=SAMPLES):
     if any(ms < 0 or ms > ir['window_s']*1000 for ms in times):
         raise ValueError('A sample is outside the simulated window')
-    for layer in ir['layers']:
-        e = layer['emission']
-        if e.get('loop') or e['start_s']+e['span_s']+e['lifetime_s'] > times[-1]/1000:
-            raise ValueError('Finite decay requires a non-looping system and a complete observation window')
+    ends = effective_layer_end_times(ir)
+    if any(not math.isfinite(end) or end > times[-1]/1000 for end in ends.values()):
+        raise ValueError('Finite decay requires a non-looping system and a complete observation window')
 
 
 def run_case(command, *, timeout_s, cwd, log, env=None):
@@ -87,15 +208,17 @@ def save_json(path, obj):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     encoded = json.dumps(obj, indent=2, sort_keys=True, ensure_ascii=False, allow_nan=False) + '\n'
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
-        tmp = Path(f.name)
-        f.write(encoded.encode('utf8'))
-        f.flush()
-        os.fsync(f.fileno())
+    tmp = None
     try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+            tmp = Path(f.name)
+            f.write(encoded.encode('utf8'))
+            f.flush()
+            os.fsync(f.fileno())
         os.replace(tmp, path)
     finally:
-        tmp.unlink(missing_ok=True)
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
 
 
 @dataclass(frozen=True)
@@ -135,39 +258,35 @@ class ReviewIndex:
         if approximate and not playable:
             raise ValueError('An approximation requires playback evidence')
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.path.with_suffix('.lock').open('x') as lock:
-            try:
-                book = self.read()
-                key = ir['id']
-                version = fingerprint([ir, evidence_hash, bindings, gates, playable, approximate, private_rules])
-                old = book.get(key, {})
-                if expected_version is not None and (version != expected_version or old.get('version') != version):
-                    raise ValueError('Evidence version changed before review')
-                if old.get('version') != version:
-                    old = {}
-                missing = resolve_contracts(ir, bindings)
-                audit = list(old.get('reviews', []))
-                if any(not isinstance(row, dict) or row.get('version') != version
-                       or type(row.get('accepted')) is not bool or not isinstance(row.get('reviewer'), str)
-                       or not row['reviewer'].strip() for row in audit):
-                    raise ValueError('Invalid review history; do not reuse a stale decision')
-                if decision is not None:
-                    audit.append(dict(reviewer=reviewer, accepted=decision, version=version))
-                approved = bool(evidence_hash and audit and audit[-1]['accepted']
-                                and all(gates.get(k) == 'pass' for k in ('L1', 'L4', 'L5')))
-                native = playable and bool(evidence_hash) and all(gates.get(k) == 'pass' for k in ('L1', 'L2', 'L3'))
-                if native:
-                    assert_sample_window(ir)
-                flags = Evidence(bool(playable), bool(approximate),
-                                 bool(playable and approved and not missing), bool(native and not missing))
-                # This is a snapshot for a later human release review, NOT authorization to publish.
-                eligible = (flags.native_verified and flags.visual_accepted and not approximate
-                            and private_rules and all(gates.get(k) == 'pass' for k in ('L4','L5')))
-                book[key] = dict(version=version, evidence=evidence_hash, reviews=audit,
-                                 gates=gates, missing=missing, private_rules=private_rules,
-                                 eligible_for_release_review=eligible, **asdict(flags))
-                save_json(self.path, book)
-                return book[key]
-            finally:
-                lock.close()
-                Path(lock.name).unlink(missing_ok=True)
+        with _exclusive_lock(self.path.with_suffix('.lock')):
+            book = self.read()
+            key = ir['id']
+            version = fingerprint([ir, evidence_hash, bindings, gates, playable, approximate, private_rules])
+            old = book.get(key, {})
+            if expected_version is not None and (version != expected_version or old.get('version') != version):
+                raise ValueError('Evidence version changed before review')
+            if old.get('version') != version:
+                old = {}
+            missing = resolve_contracts(ir, bindings)
+            audit = list(old.get('reviews', []))
+            if any(not isinstance(row, dict) or row.get('version') != version
+                   or type(row.get('accepted')) is not bool or not isinstance(row.get('reviewer'), str)
+                   or not row['reviewer'].strip() for row in audit):
+                raise ValueError('Invalid review history; do not reuse a stale decision')
+            if decision is not None:
+                audit.append(dict(reviewer=reviewer, accepted=decision, version=version))
+            approved = bool(evidence_hash and audit and audit[-1]['accepted']
+                            and all(gates.get(k) == 'pass' for k in ('L1', 'L4', 'L5')))
+            native = playable and bool(evidence_hash) and all(gates.get(k) == 'pass' for k in ('L1', 'L2', 'L3'))
+            if native:
+                assert_sample_window(ir)
+            flags = Evidence(bool(playable), bool(approximate),
+                             bool(playable and approved and not missing), bool(native and not missing))
+            # This is a snapshot for a later human release review, NOT authorization to publish.
+            eligible = (flags.native_verified and flags.visual_accepted and not approximate
+                        and private_rules and all(gates.get(k) == 'pass' for k in ('L4','L5')))
+            book[key] = dict(version=version, evidence=evidence_hash, reviews=audit,
+                             gates=gates, missing=missing, private_rules=private_rules,
+                             eligible_for_release_review=eligible, **asdict(flags))
+            save_json(self.path, book)
+            return book[key]

@@ -1,19 +1,23 @@
 """Static, self-contained particle geometry. Never resolve material or buffer paths."""
 from __future__ import annotations
 
-from io import StringIO
-import json
+from io import BytesIO, StringIO, TextIOWrapper
 from pathlib import Path
 import struct
 
 import numpy as np
+
+from adapters.unity_urp.unity_assets import load_json, read_limited
 
 
 class MeshDecodeError(ValueError):
     """Malformed or unsupported mesh data."""
 
 
-_MAX_CORNERS = 1_500_000
+MAX_MESH_BYTES = 32 << 20
+_MAX_CORNERS = 150_000
+_MAX_OBJ_LINE = 64 << 10
+_MAX_NODES = 4096
 
 
 def _require(condition, message):
@@ -77,13 +81,16 @@ def _obj_index(token, count):
 def _load_obj(path, out):
     positions, textures, normals = [], [], []
     corners, lookup, triangles = [], {}, []
-    with path.open(encoding='utf-8-sig') as source:
-        for line in source:
+    with TextIOWrapper(BytesIO(read_limited(path, MAX_MESH_BYTES)), encoding='utf-8-sig') as source:
+        while line := source.readline(_MAX_OBJ_LINE + 1):
+            _require(len(line) <= _MAX_OBJ_LINE, 'OBJ line size limit exceeded')
             fields = line.partition('#')[0].split()
             if not fields:
                 continue
             kind, args = fields[0], fields[1:]
             if kind in ('v', 'vn', 'vt'):
+                _require(len({'v': positions, 'vn': normals, 'vt': textures}[kind]) < _MAX_CORNERS,
+                         'OBJ attribute count limit exceeded')
                 width = 2 if kind == 'vt' else 3
                 _require(len(args) >= width, 'Truncated OBJ attribute')
                 values = list(map(float, args[:width]))
@@ -125,7 +132,7 @@ def _load_obj(path, out):
 
 
 def _read_glb(path):
-    raw = path.read_bytes()
+    raw = read_limited(path, MAX_MESH_BYTES)
     magic, version, length = struct.unpack_from('<4sII', raw)
     _require((magic, version, length) == (b'glTF', 2, len(raw)), 'Invalid GLB header')
     offset = 12
@@ -141,7 +148,7 @@ def _read_glb(path):
             _require(kind not in (b'JSON', b'BIN\0'), 'Duplicate GLB chunk')
         offset += size
     encoded, binary = chunks
-    doc = json.loads(encoded.tobytes().decode('utf8'))
+    doc = load_json(encoded)
     _require(doc['asset']['version'] == '2.0' and not doc.get('extensionsRequired'),
              'Unsupported glTF version or required extensions')
     buffer, = doc['buffers']
@@ -181,6 +188,11 @@ def _accessor(doc, binary, index, semantic):
 
 
 def _node_matrix(node):
+    for key, length in (('matrix', 16), ('rotation', 4), ('translation', 3), ('scale', 3)):
+        if key in node:
+            values = node[key]
+            _require(isinstance(values, list) and len(values) == length
+                     and all(type(v) in (int, float) for v in values), 'Invalid GLB transform dimensions')
     if 'matrix' in node:
         _require(not any(k in node for k in ('translation', 'rotation', 'scale')), 'Mixed matrix and TRS')
         matrix = np.array(node['matrix'], dtype=float).reshape(4, 4).T
@@ -197,22 +209,31 @@ def _node_matrix(node):
     return matrix
 
 
-def _primitive(doc, binary, primitive, matrix, out):
+def _primitive(doc, binary, primitive, matrix, out, remaining):
     attrs = primitive['attributes']
     _require(not primitive.get('targets') and 'JOINTS_0' not in attrs and not primitive.get('extensions'),
              'Unsupported animated or extended primitive')
+    # Charge each instance, including unused positions and degenerate triangles,
+    # before constructing arrays or expanding strips and fans.
+    def count(index):
+        return _uint(doc['accessors'][_uint(index)]['count'])
+
+    vertices = count(attrs['POSITION'])
+    size = count(primitive['indices']) if 'indices' in primitive else vertices
+    mode = _uint(primitive.get('mode', 4))
+    _require(mode in (4, 5, 6) and size >= 3, 'Expected GLB triangles, strip or fan')
+    cost = max(vertices, size if mode == 4 else (size - 2) * 3)
+    _require(cost <= remaining, 'GLB geometry limit exceeded')
     points = _accessor(doc, binary, attrs['POSITION'], 'POSITION')
+
     def optional(key):
         if key in attrs:
-            data = _accessor(doc, binary, attrs[key], key)
-            _require(len(data) == len(points), 'Mismatched GLB attribute counts')
-            return data
+            _require(count(attrs[key]) == vertices, 'Mismatched GLB attribute counts')
+            return _accessor(doc, binary, attrs[key], key)
         return None
 
     indices = (_accessor(doc, binary, primitive['indices'], 'indices') if 'indices' in primitive
                else np.arange(len(points)))
-    mode = _uint(primitive.get('mode', 4))
-    _require(mode in (4, 5, 6) and len(indices) >= 3, 'Expected GLB triangles, strip or fan')
     if mode == 4:
         triangles = indices.reshape(-1, 3)
     elif mode == 5:
@@ -221,16 +242,21 @@ def _primitive(doc, binary, primitive, matrix, out):
     else:
         triangles = np.column_stack((np.full(len(indices)-2, indices[0]), indices[1:-1], indices[2:]))
     _append(out, points, triangles, optional('NORMAL'), optional('TEXCOORD_0'), matrix)
+    return cost
 
 
 def _load_glb(path, out):
     doc, binary = _read_glb(path)
     nodes = doc['nodes']
+    _require(len(nodes) <= _MAX_NODES and sum(len(n.get('children', [])) for n in nodes) <= len(nodes),
+             'GLB node limit exceeded')
+    remaining = _MAX_CORNERS
     if 'scenes' in doc:
         roots = doc['scenes'][_uint(doc.get('scene', 0))]['nodes']
     else:
         children = {child for node in nodes for child in node.get('children', [])}
         roots = [i for i in range(len(nodes)) if i not in children]
+    _require(len(roots) <= len(nodes), 'Invalid GLB root count')
     pending = [(i, np.eye(4)) for i in reversed(roots)]
     visited = set()
     while pending:
@@ -243,7 +269,7 @@ def _load_glb(path, out):
         if 'mesh' in node:
             mesh = doc['meshes'][_uint(node['mesh'])]
             for primitive in mesh['primitives']:
-                _primitive(doc, binary, primitive, matrix, out)
+                remaining -= _primitive(doc, binary, primitive, matrix, out, remaining)
         pending.extend((child, matrix) for child in reversed(node.get('children', [])))
 
 

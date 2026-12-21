@@ -25,6 +25,36 @@ func sample_curve(keys: Array, u: float) -> float:
             return lerpf(a.v, b.v, (u-a.t)/(b.t-a.t))
     return keys.back().v
 
+func particle_visibility_aabb() -> AABB:
+    var lower := Vector3(INF, INF, INF)
+    var upper := Vector3(-INF, -INF, -INF)
+    for p in recipe.particles:
+        var life := float(p.life)
+        var size_scale: float = 1.0
+        for key in p.size:
+            size_scale = maxf(size_scale, abs(float(key.v)))
+        var half_width: float = abs(float(p.width)) * size_scale * 0.5
+        var half_height: float = abs(float(p.height)) * size_scale * 0.5
+        var pivot_x: float = abs(float(p.pivot[0])) * abs(float(p.width)) * size_scale
+        var pivot_y: float = abs(float(p.pivot[1])) * abs(float(p.height)) * size_scale
+        var pivot_z: float = abs(float(p.pivot[2]))
+        var radius: float = Vector3(half_width + pivot_x, half_height + pivot_y, pivot_z).length()
+        var velocity: Vector3 = v3(p.velocity)
+        var gravity: Vector3 = v3(p.gravity)
+        var ages: Array[float] = [0.0, life]
+        for axis in 3:
+            if not is_zero_approx(gravity[axis]):
+                var apex: float = -velocity[axis] / gravity[axis]
+                if apex > 0.0 and apex < life:
+                    ages.append(apex)
+        for age in ages:
+            var point: Vector3 = v3(p.position) + age * velocity + 0.5 * age * age * gravity
+            lower = lower.min(point - Vector3.ONE * radius)
+            upper = upper.max(point + Vector3.ONE * radius)
+    if lower.x == INF:
+        return AABB(Vector3(-1,-1,-1), Vector3(2,2,2))
+    return AABB(lower - Vector3.ONE * 0.01, upper - lower + Vector3.ONE * 0.02)
+
 func _ready() -> void:
     recipe = JSON.parse_string(FileAccess.get_file_as_string("res://particles.json"))
     ramp = load("res://texture.png") as Texture2D
@@ -62,7 +92,7 @@ func _ready() -> void:
             emitter.explosiveness = 1.0
             emitter.fixed_fps = 0
             emitter.local_coords = true
-            emitter.visibility_aabb = AABB(Vector3(-10,-10,-10),Vector3(20,20,20))
+            emitter.visibility_aabb = particle_visibility_aabb()
             emitter.draw_pass_1 = quad
             var pixels := Image.create(4,emitter.amount,false,Image.FORMAT_RGBAF)
             pixels.fill(Color(0,0,0,0))

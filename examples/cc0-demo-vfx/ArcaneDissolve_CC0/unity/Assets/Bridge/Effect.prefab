@@ -241,39 +241,6 @@ ParticleSystem:
         m_PostInfinity: 2
         m_RotationOrder: 4
     startFrame: {serializedVersion: 2, minMaxState: 0, scalar: 0}
-  CustomDataModule:
-    serializedVersion: 2
-    enabled: 1
-    mode0: 1
-    vectorComponentCount0: 1
-    vector0_0:
-      serializedVersion: 2
-      minMaxState: 1
-      scalar: 1
-      maxCurve:
-        serializedVersion: 2
-        m_Curve:
-        - serializedVersion: 3
-          time: 0
-          value: 0
-          inSlope: 1.0
-          outSlope: 1.0
-          tangentMode: 0
-          weightedMode: 0
-          inWeight: 0.33333334
-          outWeight: 0.33333334
-        - serializedVersion: 3
-          time: 1
-          value: 1
-          inSlope: 1.0
-          outSlope: 1.0
-          tangentMode: 0
-          weightedMode: 0
-          inWeight: 0.33333334
-          outWeight: 0.33333334
-        m_PreInfinity: 2
-        m_PostInfinity: 2
-        m_RotationOrder: 4
   SubModule:
     serializedVersion: 2
     enabled: 0

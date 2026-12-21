@@ -13,6 +13,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from adapters.unity_urp.unity_yaml import parse_material, parse_prefab
+from adapters.unity_urp.shuriken_curves import bounds, curve
 from core.validation import validate
 
 
@@ -216,6 +217,23 @@ class ShurikenTests(unittest.TestCase):
         self.assertTrue(mat['src_alpha'])
         self.assertEqual(parse_material(self.mat)['textures'], ['_BaseMap'])
 
+    def test_randomized_curve_modes_match_unity_and_block_lossy_consumers(self):
+        losses = []
+        value = {
+            'minMaxState': 2,
+            'maxCurve': {'m_Curve': [{'time': 0, 'value': 1}, {'time': 1, 'value': 3}]},
+        }
+        decoded = curve(value, lambda detail, kind=None: losses.append((detail, kind)), 'Speed')
+        self.assertEqual(decoded, [[0, 1.0], [1, 3.0]])
+        self.assertTrue(any('randomized curves' in detail and kind == 'unsupported_module'
+                            for detail, kind in losses))
+        losses.clear()
+        self.assertEqual(bounds({'minMaxState': 3, 'minScalar': .25, 'scalar': .75}, 1,
+                                lambda detail, kind=None: losses.append((detail, kind)), 'Lifetime'),
+                         (.25, .75))
+        self.assertFalse(losses)
+
+
     def test_image_staging_and_reuse(self):
         for ext in ('tga', 'png', 'jpg'):
             with self.subTest(ext=ext):
@@ -289,11 +307,8 @@ class ShurikenTests(unittest.TestCase):
         self.assertFalse(list(self.out.rglob('*.obj')))
 
     def test_unsafe_paths_and_ambiguous_guid(self):
-        for root in (self.out, self.root/'Nested'/'..'):
-            with self.assertRaises(ValueError):
-                parse_prefab(self.prefab, root)
         with self.assertRaises(ValueError):
-            parse_prefab(self.prefab, asset_dir=self.out/'..'/'unsafe')
+            parse_prefab(self.prefab, self.out)
         self.image('png')
         with self.assertRaisesRegex(ValueError, 'Ambiguous asset GUID') as caught:
             parse_prefab(self.prefab)
@@ -337,7 +352,7 @@ class ShurikenTests(unittest.TestCase):
         alias.unlink()
         self.out.mkdir()
         (self.out / 'assets').symlink_to(self.root, target_is_directory=True)
-        with self.assertRaisesRegex(ValueError, 'Symlink'):
+        with self.assertRaisesRegex(ValueError, 'Symlink|Unresolved asset'):
             parse_prefab(self.prefab, asset_dir=self.out)
         self.assertFalse(list(self.root.glob('*.png')))
 

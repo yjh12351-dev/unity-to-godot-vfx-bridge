@@ -63,7 +63,7 @@ def _write_minimal_uberfx_project(root: Path, *, shader_name: str = 'UberFXSG.sh
         + _transform(4000, 1000, 0, 4100)
         + _game_object(1100, 'UberLayer', [4100, 198000, 199000])
         + _transform(4100, 1100, 4000)
-        + _particle_system(198000, 1100, kind=kind)
+        + _particle_system(198000, 1100, kind=kind, custom_data_override=1 if custom_data else None)
         + _renderer(199000, 1100, 'TestUberMat.mat', order=0)
     )
     prefab = assets / 'Effect.prefab'
@@ -115,18 +115,51 @@ class UberFXTests(unittest.TestCase):
     def test_end_to_end_uberfxsg_convert_and_verify(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
-            prefab = _write_minimal_uberfx_project(base / 'unity', with_panning=True, custom_data=True)
+            prefab = _write_minimal_uberfx_project(base / 'unity', with_panning=True, custom_data=False)
             out = base / 'godot_out'
             report = convert(prefab, base / 'unity' / 'Assets', out, name='SynthUber')
             self.assertEqual(report['status'], 'converted')
             self.assertEqual(report['runtime_contracts'], [])
             self.assertTrue((out / 'vfx_uberfxsg_add_0_srgb.gdshader').is_file())
             tscn = (out / 'effect.tscn').read_text(encoding='utf-8')
-            self.assertIn('shader_parameter/custom_data_dissolve = 1\n', tscn)
+            self.assertIn('shader_parameter/distortion_strength = 0.05\n', tscn)
             self.assertIn('shader_parameter/src_alpha = 1\n', tscn)
             self.assertNotIn('shader_parameter/src_alpha = true', tscn)
             self.assertEqual(len(json.loads((out / 'ir.json').read_bytes())['resources']), 4)
             self.assertEqual(verify_bundle(out)['status'], 'pass')
+
+    def test_custom_data_and_missing_flow_are_blocked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            custom = _write_minimal_uberfx_project(base / 'custom', with_panning=True, custom_data=True)
+            report = convert(custom, base / 'custom' / 'Assets', base / 'custom_out', name='CustomData')
+            self.assertEqual(report['status'], 'blocked')
+            self.assertTrue(any('custom-data writer' in row['detail'] for row in report['runtime_contracts']))
+
+            missing = _write_minimal_uberfx_project(base / 'missing', with_panning=False, custom_data=False)
+            material = missing.parent / 'TestUberMat.mat'
+            material.write_text(material.read_text(encoding='utf8').replace(
+                'p_DistortionIntensity: 0.0', 'p_DistortionIntensity: 0.2'), encoding='utf8', newline='\n')
+            report = convert(missing, missing.parents[1], base / 'missing_out', name='MissingFlow')
+            self.assertEqual(report['status'], 'blocked')
+            self.assertTrue(any('flow texture' in row['detail'] for row in report['runtime_contracts']))
+
+    def test_uberfx_texture_encoding_is_specialized_per_sampler(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            prefab = _write_minimal_uberfx_project(base / 'unity', with_panning=True, custom_data=False)
+            detail_meta = base / 'unity' / 'Assets' / 'Bridge' / 'noise_tile.png.meta'
+            detail_meta.write_text(detail_meta.read_text(encoding='utf8').replace('sRGBTexture: 1', 'sRGBTexture: 0'),
+                                   encoding='utf8', newline='\n')
+            out = base / 'godot_out'
+            report = convert(prefab, base / 'unity' / 'Assets', out, name='LinearDetail')
+            self.assertEqual(report['status'], 'converted')
+            shader_path = out / 'vfx_uberfxsg_add_0_srgb_linear_srgb_srgb.gdshader'
+            self.assertTrue(shader_path.is_file())
+            shader = shader_path.read_text(encoding='utf8')
+            self.assertIn('uniform sampler2D main_texture : source_color,', shader)
+            self.assertNotIn('uniform sampler2D detail_noise : source_color,', shader)
+            self.assertIn('uniform sampler2D flow_texture : source_color,', shader)
 
     def test_uberfxsg_minimal_material_without_optional_panning(self):
         with tempfile.TemporaryDirectory() as tmp:

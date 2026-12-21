@@ -131,6 +131,7 @@ class ReviewEntryTests(unittest.TestCase):
             archive = folder / 'evidence/receipt.json'
             report = json.loads(archive.read_bytes())['recorded_report']
             archive.unlink()
+            report['scope'] = run_all.FRESH_CAPTURE_SCOPE
             save_json(folder / run_all.REPORT, report)
             report['gates']['L1'] = gate_ir_lint.run(ir, folder)
             report['gates']['L1']['regenerated_project_files'] = check(name, folder)

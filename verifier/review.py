@@ -13,7 +13,7 @@ from core.adapter_base import ReviewIndex, SAMPLES, fingerprint
 from scripts.check_examples import CASES, SAMPLES as EXAMPLES, ROOT, check
 from scripts.sanitize_check import scoped_scan
 from verifier import gate_ir_lint, gate_perf_export, gate_visual_align, verify_runtime
-from verifier.run_all import INDEX, REPORT, SCAN, evidence_identity, status
+from verifier.run_all import FRESH_CAPTURE_SCOPE, INDEX, REPORT, SCAN, evidence_identity, status
 
 
 def record(name, reviewer, version, approved, private_terms=None):
@@ -24,7 +24,7 @@ def record(name, reviewer, version, approved, private_terms=None):
     index = ReviewIndex(EXAMPLES / INDEX)
     current = index.read()[name]
     report = json.loads((directory / REPORT).read_bytes())
-    if report.get('scope') != 'fresh_native_captures':
+    if report.get('scope') != FRESH_CAPTURE_SCOPE:
         raise ValueError('Preview evidence is not reviewable; run fresh verification first')
     gates = report['gates']
     states = {k: v['status'] for k, v in gates.items()}

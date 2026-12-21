@@ -10,7 +10,8 @@ import re
 import numpy as np
 
 from core.transforms import curve, euler_zxy, motion_at, quat_matrix
-from vfx_ir_bridge.uberfx import is_uberfxsg, normalize_uberfx_material
+from vfx_ir_bridge.uberfx import has_active_distortion, is_uberfxsg, normalize_uberfx_material
+
 
 HERE = Path(__file__).parent
 ZERO = (0, 0, 0)
@@ -115,6 +116,43 @@ class _Scene:
         image = self.sub('Image', data='{"data": PackedByteArray(' + data + '), "format": "RGBFloat", '
                          '"height": 1, "mipmaps": false, "width": ' + str(len(array)) + '}')
         return self.sub('ImageTexture', image=image)
+
+
+def _visibility_aabb(layer):
+    """Compute a conservative local-space bounds box for the complete particle life."""
+    shape = layer['shape']
+    if shape['kind'] == 'box':
+        half = np.asarray(shape.get('box_size_m', [0, 0, 0]), float) / 2
+    elif shape['kind'] == 'edge':
+        half = np.asarray([shape['radius_m'], 0, 0], float)
+    else:
+        half = np.asarray([shape.get('radius_m', 0)] * 3, float)
+    rotation = euler_zxy(shape.get('rotation_deg', ZERO))
+    extent = np.abs(rotation) @ half + np.abs(np.asarray(shape.get('offset_m', ZERO), float))
+
+    appearance = layer['appearance']
+    width, height = appearance['size_m']
+    size = np.asarray([width, height, max(width, height)], float) / 2
+    pivot = np.abs(np.asarray(layer['renderer'].get('pivot', ZERO), float)) * np.asarray([width, height, max(width, height)])
+    extent += size + pivot
+
+    emission = layer['emission']
+    motion = layer.get('motion', {})
+    speed = max(abs(emission.get('speed_mps', 0)), abs(emission.get('speed_min_mps', 0)))
+    speed += float(np.linalg.norm(motion.get('linear_mps', ZERO))) + abs(motion.get('radial_mps', 0))
+    for keys in motion.get('curves', {}).values():
+        speed += max(abs(value) for _, value in keys)
+    acceleration = float(np.linalg.norm(emission.get('acceleration_mps2', ZERO)))
+    acceleration += float(np.linalg.norm(motion.get('force_mps2', ZERO)))
+    lifetime = emission['lifetime_s']
+    distance = speed * lifetime + .5 * acceleration * lifetime * lifetime
+    extent += distance
+    extent *= max(abs(value) for value in layer.get('scale', [1, 1, 1]))
+    extent = np.maximum(extent + .01, .01)
+    center = np.zeros(3)
+    minimum = center - extent
+    size = extent * 2
+    return f'AABB({_values(minimum)}, {_values(size)})'
 
 
 def _shape(scene, sh, p, note):
@@ -327,6 +365,7 @@ def _draw_uberfx(scene, layer, note):
         alpha_override_enabled=number('alpha_override_enabled', 1.0 if mat.get('alpha_override') else 0.0),
         detail_noise_enabled=number('detail_noise_enabled', 1.0 if mat.get('detail_noise') else 0.0),
         distortion_strength=number('distortion_strength', 0.0),
+
         distortion_chromatic=number('distortion_chromatic', 0.22),
         straight_white_alpha=1.0 if mat.get('straight_white_alpha') else number('straight_white_alpha', 0.0),
         billboard_radial_feather=number('billboard_radial_feather', 0.0),
@@ -345,17 +384,24 @@ def _draw_uberfx(scene, layer, note):
         raise ValueError(f'{layer["id"]}: UberFXSG material has no main texture')
     main = scene.assets[mat['texture']]
     params['main_texture'] = scene.ext('Texture2D', main['uri'])
-    encoding = main['encoding']
+    slot_assets = {'main_texture': main}
     for slot, uniform in (('detail_noise', 'detail_noise'), ('alpha_override', 'alpha_override_texture'), ('flow', 'flow_texture')):
         asset_id = mat.get(slot, mat['texture'])
         asset = scene.assets[asset_id]
         params[uniform] = scene.ext('Texture2D', asset['uri'])
+        slot_assets[uniform] = asset
+    for uniform, asset in slot_assets.items():
+        if asset['encoding'] != 'srgb':
+            shader = shader.replace(f'uniform sampler2D {uniform} : source_color,',
+                                    f'uniform sampler2D {uniform} :')
+    encodings = tuple(asset['encoding'] for asset in slot_assets.values())
+    encoding = encodings[0] if len(set(encodings)) == 1 else '_'.join(encodings)
     filename = f'vfx_uberfxsg_{blend}_{int(r["depth_write"])}_{encoding}.gdshader'
     raw_priority = mat.get('render_priority', r['priority'])
     priority = min(127, max(-128, int(raw_priority)))
     if priority != raw_priority:
         note('Render priority clamped to Godot range')
-    if number('distortion_strength', 0.0) <= 1e-4:
+    if not has_active_distortion(mat):
         params['distortion_strength'] = 0.0
     material = scene.sub('ShaderMaterial', render_priority=priority, shader=scene.ext('Shader', filename, shader),
                          **{'shader_parameter/' + k: v for k, v in params.items()})
@@ -534,7 +580,7 @@ def emit_native(ir: dict, bundle: Path) -> dict:
             note('World simulation uses Godot emitter scale inheritance')
         props = dict(position=_v(layer['origin_m']), quaternion=f'Quaternion({_values(layer["rotation_xyzw"])})',
                      scale=_v(layer['scale']), local_coords=local, use_fixed_seed=True, seed=ir['seed'],
-                     cast_shadow=0, sorting_offset=r['sort_bias_m'], visibility_aabb='AABB(-100, -100, -100, 200, 200, 200)')
+                     cast_shadow=0, sorting_offset=r['sort_bias_m'], visibility_aabb=_visibility_aabb(layer))
         props.update(_timing(scene, e, k in children, note))
         total_slots += props['amount']
         if total_slots > 50000:

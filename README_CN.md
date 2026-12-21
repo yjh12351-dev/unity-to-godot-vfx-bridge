@@ -15,9 +15,9 @@
 
 ## `v0.4.0` 更新亮点
 
-- **新增 `UberFXSG` 属性契约 ShaderGraph 离线转译**：独立重写的 Godot 4 `.gdshader` 模板，支持 4 贴图槽（主贴图 `main_texture`、噪波 `detail_noise`、遮罩覆盖 `alpha_override`、流场 `flow`）、双 UV 滚动、流场扭曲、径向羽化与 `CustomDataModule` 动态溶解（零包含第三方源码或贴图）。
-- **新增 2 套原创 CC0 实机粒子示例（共 6 套）**：`PlasmaRing_CC0`（Circle `BurstSpread` + 速度拉伸射线，双引擎对比）与 `ArcaneDissolve_CC0`（`UberFXSG` 4 槽贴图 + `CustomData` 动态溶解全链路，Godot 4.7.2 Forward+ 实机 L1/L2/L4/L5 全通）。
-- **跨平台 CI 与实机加固**：GitHub Actions 已在 Linux（Python 3.11 & 3.12）全绿运行 130 项单测、6 组 CC0 示例重建与全仓脱敏门禁（`0` 命中），并修复 Godot 4 `INSTANCE_CUSTOM.w` 过早溶解、Windows 短路径及跨平台浮点/PNG 校验问题。
+- **新增 `UberFXSG` 属性契约 ShaderGraph 离线转译**：独立重写的 Godot 4 `.gdshader` 模板，支持 4 贴图槽（主贴图 `main_texture`、噪波 `detail_noise`、遮罩覆盖 `alpha_override`、流场 `flow`）、双 UV 滚动、流场扭曲、径向羽化与有限溶解参数；`CustomDataModule` 曲线/分量/模式在逐粒子写入器就绪前明确拦截。
+- **新增 2 套原创 CC0 实机粒子示例（共 6 套）**：`PlasmaRing_CC0`（Circle `BurstSpread` + 速度拉伸射线，双引擎对比）与 `ArcaneDissolve_CC0`（`UberFXSG` 4 槽贴图 + 流动扭曲材质，Godot 4.7.2 Forward+ 实拍）。
+- **跨平台 CI 与实机加固**：GitHub Actions 覆盖 Linux 与 Windows（Python 3.11–3.13），包含离线单测、6 组 CC0 示例重建、全仓脱敏扫描、C# 策略测试及 Godot headless 导入/加载冒烟，并修复 Godot 4 紧包围盒 `visibility_aabb` 与路径兼容性。
 
 ## 快速上手
 

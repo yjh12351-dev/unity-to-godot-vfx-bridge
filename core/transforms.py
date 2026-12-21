@@ -168,11 +168,11 @@ def phase(shape, seconds, index, count, random_value, duration=1.):
     return u
 
 
-def sample_shape(shape, u, radial=.5):
+def sample_shape(shape, u, radial=.5, depth=.5):
     """Return local emission position and direction before any initial speed."""
     if shape.get('forward_z', 1) == -1:
         canonical = dict(shape, forward_z=1)
-        pos, direction = sample_shape(canonical, u, radial)
+        pos, direction = sample_shape(canonical, u, radial, depth)
         return REFLECT_Z @ pos, REFLECT_Z @ direction
     r, kind = shape['radius_m'], shape['kind']
     theta = math.radians(shape['arc_deg']*u)
@@ -181,16 +181,24 @@ def sample_shape(shape, u, radial=.5):
         return np.zeros(3), np.array([0., 0., 1.])
     if kind == 'edge':
         return np.array([(2*u-1)*r, 0., 0.]), np.array([0., 1., 0.])
+    if kind == 'box':
+        half = np.asarray(shape.get('box_size_m', [2*r, 2*r, 2*r]), float) / 2
+        return (2*np.asarray([u, radial, depth])-1)*half, np.array([0., 0., 1.])
     if kind == 'circle':
-        return r*xy, xy
-    if kind == 'sphere':
-        z = 2*radial - 1
+        inner = max(0., 1-shape.get('radius_thickness', 0.))
+        distance = math.sqrt(inner*inner + (1-inner*inner)*depth)
+        return r*distance*xy, xy
+    if kind in ('sphere', 'hemisphere'):
+        z = radial if kind == 'hemisphere' else 2*radial - 1
         direction = xy*math.sqrt(max(0., 1-z*z)) + [0., 0., z]
-        return r*direction, direction
+        inner = max(0., 1-shape.get('radius_thickness', 0.))
+        distance = (inner**3 + (1-inner**3)*depth) ** (1/3)
+        return r*distance*direction, direction
     if kind == 'cone':
         a = math.radians(shape['angle_deg'])
         return r*xy, xy*math.sin(a) + [0., 0., math.cos(a)]
     raise ValueError('A mesh surface sampler requires a bound target')
+
 
 
 def birth(layer, index, seed, parent=None):
@@ -199,7 +207,8 @@ def birth(layer, index, seed, parent=None):
     count = e['count']
     elapsed = index*e['span_s']/max(1, count-1)
     u = phase(sh, elapsed, index, count, random_unit(seed, layer['id'], index), e['span_s'] or 1.)
-    pos, d = sample_shape(sh, u, random_unit(seed, layer['id'], index, 1))
+    pos, d = sample_shape(sh, u, random_unit(seed, layer['id'], index, 1),
+                          random_unit(seed, layer['id'], index, 2))
     parent = np.eye(4) if parent is None else np.asarray(parent, float)
     basis = parent[:3, :3] @ quat_matrix(layer['rotation_xyzw']) @ np.diag(layer['scale'])
     origin = parent[:3, 3] + parent[:3, :3] @ layer['origin_m']

@@ -32,6 +32,16 @@ class NativeEmitterTests(unittest.TestCase):
         return dict(id=kind, kind=kind, uri='assets/' + path.name, encoding='srgb',
                     sha256=sha256(path.read_bytes()).hexdigest())
 
+    def test_capture_visibility_bound_checks_acceleration_apex(self):
+        script = (ROOT / 'adapters/godot4/capture_godot_vfx.gd').read_text('utf8')
+        self.assertIn('var apex: float = -velocity[axis] / gravity[axis]', script)
+        self.assertIn('ages.append(apex)', script)
+        self.assertIn('var size_scale: float = 1.0', script)
+        self.assertIn('var half_width: float', script)
+        self.assertIn('var half_height: float', script)
+        self.assertIn('var pivot_z: float = abs(float(p.pivot[2]))', script)
+        self.assertIn('size_scale = maxf(size_scale, abs(float(key.v)))', script)
+
     def fixture(self):
         texture = self.bundle / 'assets/grid.png'
         Image.new('RGBA', (32, 16), (255, 120, 10, 190)).save(texture)
@@ -93,7 +103,20 @@ class NativeEmitterTests(unittest.TestCase):
         self.assertEqual(report, emit_native(ir, self.bundle))
         self.assertEqual(before, {p: p.read_bytes() for p in self.bundle.rglob('*') if p.is_file()})
 
-    def test_native_timing_and_sibling_link(self):
+    def test_visibility_aabb_covers_transformed_and_moving_particles(self):
+        layer = make_layer(id='Far', origin_m=[250, 0, 0], scale=[2, 3, 4],
+                           shape={'kind': 'box', 'box_size_m': [8, 6, 4]},
+                           emission={'speed_mps': 12, 'lifetime_s': 3})
+        layer['motion'] = {'force_mps2': [0, 20, 0]}
+        emit_native(make_ir(layers=[layer]), self.bundle)
+        text = (self.bundle / 'effect.tscn').read_text('utf8')
+        line = next(row for row in text.splitlines() if row.startswith('visibility_aabb = '))
+        self.assertNotIn('AABB(-100, -100, -100, 200, 200, 200)', line)
+        values = [float(value) for value in line.split('(', 1)[1].rstrip(')').split(', ')]
+        self.assertLess(values[0], 0)
+        self.assertGreater(values[0] + values[3], 0)
+        self.assertGreater(values[3], 8)
+
         a = make_layer(id='A', emission=dict(rate_per_s=5, lifetime_s=2, duration_s=1, count=5, loop=True),
                        sub_emitters=[dict(layer='B', event='death', inherit_velocity=True)])
         b = make_layer(id='B')

@@ -13,6 +13,7 @@ import tempfile
 
 from adapters.godot4 import parser_emitter as godot
 from adapters.unity_urp import parser_emitter as unity
+from adapters.unity_urp.unity_assets import safe_path
 from core.adapter_base import ReviewIndex, SAMPLES, fingerprint, save_json
 from scripts.check_examples import ROOT, CASES, SAMPLES as EXAMPLES, check, digest
 from scripts.sanitize_check import scan, scoped_scan
@@ -22,6 +23,31 @@ ENGINES = (godot, unity)
 REPORT = 'evidence/report.json'
 SCAN = 'sanitize-report.json'
 INDEX = 'review-index.json'
+FRESH_CAPTURE_SCOPE = 'fresh_captures_from_configured_engines'
+
+
+def _release_destination(path):
+    """Return a writable public evidence path after rejecting links and escapes."""
+    target = safe_path(path)
+    root = safe_path(EXAMPLES)
+    if target != root and root not in target.parents:
+        raise ValueError('Release evidence path escaped the examples tree')
+    target.parent.mkdir(parents=True, exist_ok=True)
+    probe = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as handle:
+            probe = Path(handle.name)
+            handle.write(b'')
+            handle.flush()
+            os.fsync(handle.fileno())
+    finally:
+        if probe is not None:
+            probe.unlink(missing_ok=True)
+    return target
+
+
+def _save_release_json(path, obj):
+    return save_json(_release_destination(path), obj)
 
 
 def status(states):
@@ -85,7 +111,7 @@ def try_gain(ir, scene, work, timeout, limit, comparison):
 def measure(case, work, timeout, refine):
     name = case.name
     ir = json.loads((case / 'ir.json').read_bytes())
-    report = dict(case=name, samples_ms=list(SAMPLES), scope='fresh_native_captures',
+    report = dict(case=name, samples_ms=list(SAMPLES), scope=FRESH_CAPTURE_SCOPE,
                   index='../../' + INDEX, captures={}, gates={})
     gates = report['gates']
     gates['L1'] = gate_ir_lint.run(ir, case)
@@ -136,47 +162,87 @@ def measure(case, work, timeout, refine):
     return ir, report
 
 
-def publish(case, work, report, manifest):
+def _stage_evidence(case, work, report, candidate, files):
     """Only admit pictures from this run's verified native outputs and derived sheets."""
-    output = case / 'evidence'
-    output.mkdir(exist_ok=True)
+    prefix = (case / 'evidence').relative_to(ROOT)
     staged = work / 'evidence'
-    if not staged.is_dir():
-        for filename in ('comparison.png', 'godot-strip.png'):
-            target = output / filename
-            target.unlink(missing_ok=True)
-            manifest['files'].pop(target.relative_to(ROOT).as_posix(), None)
-        save_json(output / 'refine_diagnosis.json', dict(status='blocked', category='invalid_source', trials=[]))
-        return
     approved = set()
-    for engine in ENGINES:
-        key = engine.name
-        if report['gates']['L2'][key]['status'] != 'pass':
-            continue
-        receipt = staged / key / 'capture.json'
-        hashes = json.loads(receipt.read_bytes())['image_sha256']
-        frames = [staged / key / f'{ms}.png' for ms in SAMPLES]
-        if any(hashes[str(ms)] != digest(p) for ms, p in zip(SAMPLES, frames)):
-            raise ValueError('Native images changed before publication')
-        approved.update(frames)
-        (output / key).mkdir(exist_ok=True)
-        shutil.copyfile(receipt, output / key / 'capture.json')
-    for asset, gate in [('godot-strip.png', report['gates']['L2']['godot']),
-                        ('comparison.png', report['gates']['L2'])]:
-        if gate['status'] == 'pass':
-            approved.add(staged / asset)
-    for path in approved:
-        target = output / path.relative_to(staged)
-        shutil.copyfile(path, target)
-        manifest['files'][target.relative_to(ROOT).as_posix()] = digest(target)
-    shutil.copyfile(staged / 'refine_diagnosis.json', output / 'refine_diagnosis.json')
-    # Never present a stale pair on a blocked run. Older raw receipts, if any,
-    # stay intact but are not inputs to any gate or acceptance decision.
+    if not staged.is_dir():
+        save_json(candidate / 'refine_diagnosis.json', dict(status='blocked', category='invalid_source', trials=[]))
+    else:
+        health = report['gates']['L2']
+        for engine in ENGINES:
+            key = engine.name
+            if health[key]['status'] != 'pass':
+                continue
+            (candidate / key).mkdir(exist_ok=True)
+            receipt = candidate / key / 'capture.json'
+            shutil.copyfile(staged / key / 'capture.json', receipt)
+            hashes = json.loads(receipt.read_bytes())['image_sha256']
+            for ms in SAMPLES:
+                frame = Path(key) / f'{ms}.png'
+                shutil.copyfile(staged / frame, candidate / frame)
+                actual = digest(candidate / frame)
+                if hashes[str(ms)] != actual:
+                    raise ValueError('Native images changed before publication')
+                files[(prefix / frame).as_posix()] = actual
+        if health['godot']['status'] == 'pass':
+            approved.add('godot-strip.png')
+        if health['status'] == 'pass':
+            approved.add('comparison.png')
+        shutil.copyfile(staged / 'refine_diagnosis.json', candidate / 'refine_diagnosis.json')
+    # Retain older raw captures on blocked runs, never stale derived sheets.
     for filename in ('comparison.png', 'godot-strip.png'):
-        if staged / filename not in approved:
-            target = output / filename
+        target = candidate / filename
+        name = (prefix / filename).as_posix()
+        if filename in approved:
+            shutil.copyfile(staged / filename, target)
+            files[name] = digest(target)
+        else:
             target.unlink(missing_ok=True)
-            manifest['files'].pop(target.relative_to(ROOT).as_posix(), None)
+            files.pop(name, None)
+
+
+def publish(case, work, report, manifest, manifest_path=None):
+    """Prepare a whole case on its destination volume before changing live evidence."""
+    output = case / 'evidence'
+    files = manifest['files'].copy()
+    transaction = Path(tempfile.mkdtemp(prefix='.evidence-', dir=case))
+    candidate = transaction / 'new'
+    backup = transaction / 'previous'
+    try:
+        # Preflight excludes links. Preserve unowned files and inactive engines.
+        existing = output.exists()
+        if existing:
+            shutil.copytree(output, candidate)
+        else:
+            candidate.mkdir()
+        _stage_evidence(case, work, report, candidate, files)
+        # The previous report must never describe newly published captures.
+        save_json(candidate / 'report.json', dict(status='blocked'))
+        installed = False
+        if existing:
+            os.replace(output, backup)
+        try:
+            os.replace(candidate, output)
+            installed = True
+            if manifest_path is not None:
+                save_json(manifest_path, dict(manifest, files=files))
+        except BaseException:
+            if installed:
+                os.replace(output, candidate)
+            if existing:
+                os.replace(backup, output)
+            raise
+        manifest['files'] = files
+        if existing:
+            shutil.rmtree(backup)
+    finally:
+        # Never discard the only original if a restore itself failed.
+        if candidate.exists():
+            shutil.rmtree(candidate)
+        if not backup.exists():
+            transaction.rmdir()
 
 
 def evidence_identity(report, scope):
@@ -203,7 +269,8 @@ def finalize(reports, scan_result, scope):
         else:
             # Invalidate this slot even if malformed input no longer has its old identifier.
             index.record(dict(id=name, runtime_contracts=[]), states, playable=False, approximate=False)
-        save_json(EXAMPLES / name / REPORT, report)
+        _save_release_json(EXAMPLES / name / REPORT, report)
+
     # A single-case run can change the shared policy or inventory. Never leave a
     # different case's old acceptance active against a new scan or changed report.
     for name, item in index.read().items():
@@ -217,33 +284,74 @@ def finalize(reports, scan_result, scope):
             same = False
         if not same:
             index.invalidate(name)
-    save_json(EXAMPLES / SCAN, scan_result)
+    _save_release_json(EXAMPLES / SCAN, scan_result)
+
+
+def _invalidate_preflight(scan_result):
+    """Retire every prior decision when the release tree fails preflight."""
+    index_target = _release_destination(EXAMPLES / INDEX)
+    index = ReviewIndex(index_target)
+    blocked = {key: dict(status='blocked', reason='sanitization_preflight')
+               for key in ('L1', 'L2', 'L3', 'L4', 'L5')}
+    # Invalidate the complete index before checking or writing individual
+    # reports. A linked or unwritable report cannot leave another case accepted.
+    for name in CASES:
+        index.invalidate(name)
+    _release_destination(EXAMPLES / SCAN)
+    for name in CASES:
+        _release_destination(EXAMPLES / name / REPORT)
+    for name in CASES:
+        _save_release_json(EXAMPLES / name / REPORT,
+                           dict(case=name, status='blocked', gates=blocked, evidence_digest=None))
+    _save_release_json(EXAMPLES / SCAN, scan_result)
 
 
 def run(names, timeout=300, refine=0, private=None):
     initial = scan(ROOT, private)
     if initial['status'] != 'pass':
+        _invalidate_preflight(initial)
         print(json.dumps({'preflight': initial}))
         return 1
+    names = tuple(names)
+    if any(name not in CASES for name in names):
+        raise ValueError('Only the authored demos can publish evidence')
     manifest_path = EXAMPLES / 'provenance.json'
     manifest = json.loads(manifest_path.read_bytes())
     reports = {}
-    for name in names:
-        if name not in CASES:
-            raise ValueError('Only the authored demos can publish evidence')
-        case = EXAMPLES / name
-        with tempfile.TemporaryDirectory(prefix='bridge-run-') as tmp:
-            work = Path(tmp) / 'baseline'
-            try:
-                ir, report = measure(case, work, timeout, refine)
-                publish(case, work, report, manifest)
-            except (OSError, ValueError, TypeError, RuntimeError, LookupError, ArithmeticError) as exc:
-                report = dict(case=name, gates={k: dict(status='blocked') for k in ('L2','L3','L4')})
-                report['gates']['L1'] = dict(status='fail', reason=type(exc).__name__)
-                report['gates']['L5'] = dict(paths=dict(status='fail', reason='incomplete_run'))
-                ir = {}
-            reports[name] = ir, report
-    save_json(manifest_path, manifest)
+    publishing = False
+    try:
+        for name in names:
+            case = EXAMPLES / name
+            with tempfile.TemporaryDirectory(prefix='bridge-run-') as tmp:
+                work = Path(tmp) / 'baseline'
+                try:
+                    ir, report = measure(case, work, timeout, refine)
+                    publishing = True
+                    publish(case, work, report, manifest, manifest_path)
+                except (OSError, ValueError, TypeError, RuntimeError, LookupError, ArithmeticError) as exc:
+                    report = dict(case=name, gates={k: dict(status='blocked') for k in ('L2','L3','L4')})
+                    report['gates']['L1'] = dict(status='fail', reason=type(exc).__name__)
+                    report['gates']['L5'] = dict(paths=dict(status='fail', reason='incomplete_run'))
+                    ir = {}
+                reports[name] = ir, report
+        result = _finish(reports, private)
+    except BaseException:
+        if not publishing and not reports:
+            raise
+        # A changed shared inventory may also retire decisions for other cases.
+        index = ReviewIndex(EXAMPLES / INDEX)
+        for name, item in index.read().items():
+            if name in CASES and item.get('playable'):
+                index.invalidate(name)
+        raise
+    for name, (_, report) in reports.items():
+        print(json.dumps(dict(case=name, status=report['status'],
+                              gates={k: v['status'] for k,v in report['gates'].items()})))
+    print(json.dumps(result))
+    return {'pass': 0, 'fail': 1, 'blocked': 2}[status(r['status'] for _,r in reports.values())]
+
+
+def _finish(reports, private):
     # Include the reports themselves in the final file count. Converge only if
     # the exact published tree passes the same scan as the recorded result.
     # Create report destinations before scanning. Never invalidate a human
@@ -251,24 +359,18 @@ def run(names, timeout=300, refine=0, private=None):
     for name in reports:
         target = EXAMPLES / name / REPORT
         if not target.exists():
-            save_json(target, dict(status='blocked'))
+            _save_release_json(target, dict(status='blocked'))
     for filename in (INDEX, SCAN):
         if not (EXAMPLES / filename).exists():
-            save_json(EXAMPLES / filename, {})
+            _save_release_json(EXAMPLES / filename, {})
     snapshot = scoped_scan(ROOT, private)
     for _ in range(3):
         finalize(reports, *snapshot)
         result, scope = scoped_scan(ROOT, private)
         if (result, scope) == snapshot:
-            break
+            return result
         snapshot = result, scope
-    else:
-        raise RuntimeError('Unstable release tree')
-    for name, (_, report) in reports.items():
-        print(json.dumps(dict(case=name, status=report['status'],
-                              gates={k: v['status'] for k,v in report['gates'].items()})))
-    print(json.dumps(result))
-    return {'pass': 0, 'fail': 1, 'blocked': 2}[status(r['status'] for _,r in reports.values())]
+    raise RuntimeError('Unstable release tree')
 
 
 def main():

@@ -19,12 +19,14 @@ from core.adapter_base import (  # noqa: E402
     Evidence,
     ReviewIndex,
     SAMPLES,
+    active_samples,
     assert_sample_window,
     fingerprint,
     resolve_contracts,
     run_case,
     save_json,
 )
+from core.validation import validate  # noqa: E402
 from core.transforms import (  # noqa: E402
     REFLECT_Z,
     aim,
@@ -274,6 +276,18 @@ class TransformTests(unittest.TestCase):
         )
         np.testing.assert_allclose(position, [2.0, 0.0, 0.0])
         np.testing.assert_allclose(direction, [0.5, 0.0, np.cos(np.radians(30.0))])
+        for radial, depth in ((0.0, 0.0), (0.5, .5), (1.0, 1.0)):
+            position, direction = sample_shape(
+                {"kind": "hemisphere", "radius_m": 2.0, "radius_thickness": 1.0,
+                 "arc_deg": 360.0}, .25, radial, depth)
+            self.assertGreaterEqual(position[2], -1e-12)
+            np.testing.assert_allclose(np.linalg.norm(direction), 1.0)
+            np.testing.assert_allclose(np.linalg.norm(position), 2.0 * (depth ** (1/3)), atol=1e-12)
+        position, direction = sample_shape(
+            {"kind": "box", "radius_m": 0.0, "box_size_m": [2.0, 4.0, 6.0],
+             "arc_deg": 360.0}, .0, .25, .75)
+        np.testing.assert_allclose(position, [-1.0, -1.0, 1.5])
+        np.testing.assert_allclose(direction, [0.0, 0.0, 1.0])
         with self.assertRaises(ValueError):
             unit([0.0, 0.0, 0.0])
         with self.assertRaises(ValueError):
@@ -387,6 +401,36 @@ class AdapterTests(unittest.TestCase):
         self.assertFalse(restored["visual_accepted"])
         self.assertEqual(restored["reviews"], [])
 
+    def test_active_samples_follow_emission_intervals(self):
+        ir = make_ir(layers=[make_layer(emission={
+            'start_s': 10.0, 'span_s': 0.0, 'lifetime_s': .5,
+            'bursts': [{'time_s': 10.0, 'count': 1}],
+        })])
+        self.assertEqual(active_samples(ir), set())
+        ir['layers'][0]['emission'].update(start_s=0.0, bursts=[{'time_s': 0.0, 'count': 1}])
+        self.assertEqual(active_samples(ir), {100, 300})
+
+    def test_active_samples_include_continuous_rate_with_bursts(self):
+        ir = make_ir(layers=[make_layer(emission={
+            'start_s': 0.0, 'span_s': 2.0, 'rate_per_s': 3.0, 'lifetime_s': .1,
+            'bursts': [{'time_s': 2.5, 'count': 1}],
+        })])
+        self.assertEqual(active_samples(ir, times=(1500, 2500)), {1500, 2500})
+
+    def test_active_samples_follow_delayed_death_sub_emitters(self):
+        parent = make_layer(id='parent', emission={'start_s': 0.0, 'span_s': 0.0, 'lifetime_s': 2.0},
+                            sub_emitters=[{'layer': 'child', 'event': 'death'}])
+        child = make_layer(id='child', emission={'start_s': 0.0, 'span_s': 0.0, 'lifetime_s': 5.0})
+        ir = make_ir(layers=[parent, child])
+        self.assertEqual(active_samples(ir, times=(1000, 6000)), {1000, 6000})
+
+    def test_active_samples_cover_sub_emitter_births_across_parent_span(self):
+        parent = make_layer(id='parent', emission={'start_s': 0.0, 'span_s': 2.0, 'lifetime_s': .5},
+                            sub_emitters=[{'layer': 'child', 'event': 'birth'}])
+        child = make_layer(id='child', emission={'start_s': 0.0, 'span_s': 0.0, 'lifetime_s': 1.0})
+        ir = make_ir(layers=[parent, child])
+        self.assertEqual(active_samples(ir, times=(1000, 2600)), {1000, 2600})
+
     def test_window_accepts_complete_nonlooping_case_and_rejects_outside_samples(self):
         ir = make_ir(window_s=5.0)
         assert_sample_window(ir, times=(0, 1000, 5000))
@@ -403,6 +447,20 @@ class AdapterTests(unittest.TestCase):
         ir["layers"][1]["emission"]["lifetime_s"] = 1.001
         with self.assertRaises(ValueError):
             assert_sample_window(ir)
+
+    def test_window_rejects_burst_and_nested_death_after_window(self):
+        burst = make_ir(window_s=2.0, layers=[make_layer(emission={
+            'start_s': 0.0, 'span_s': 0.0, 'lifetime_s': .5,
+            'bursts': [{'time_s': 10.0, 'count': 1}],
+        })])
+        with self.assertRaisesRegex(ValueError, 'window'):
+            validate(burst, require_complete=False, check_files=False)
+        parent = make_layer(id='parent', emission={'lifetime_s': 2.0},
+                            sub_emitters=[{'layer': 'child', 'event': 'death'}])
+        child = make_layer(id='child', emission={'lifetime_s': 2.0})
+        nested = make_ir(window_s=3.0, layers=[parent, child])
+        with self.assertRaisesRegex(ValueError, 'window'):
+            validate(nested, require_complete=False, check_files=False)
 
     def test_invalid_native_window_does_not_replace_prior_review(self):
         review = ReviewIndex(self.case_root / "nested" / "review.json")

@@ -8,10 +8,40 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 
 from jsonschema import ValidationError
 from yaml import YAMLError
 from .converter import convert, verify_bundle
+
+
+def _verify(folder, args):
+    result = verify_bundle(folder)
+    if args.godot and result['status'] == 'pass':
+        from adapters.godot4.native_capture import smoke_bundle
+        result['godot'] = smoke_bundle(folder, args.timeout)
+        result['status'] = result['godot']['status']
+    return result
+
+
+def _private_verify(args):
+    from scripts.sanitize_check import scan_bundle
+    summary = {'status': 'fail'}
+    try:
+        with tempfile.TemporaryDirectory(prefix='verify-private-') as tmp:
+            snapshot = Path(tmp) / 'bundle'
+            summary['scan'] = scan_bundle(args.bundle, args.private_terms, snapshot)
+            if summary['scan']['status'] == 'pass':
+                result = _verify(snapshot, args)
+                summary['status'] = result['status']
+                if 'godot' in result:
+                    summary['godot'] = {'status': result['godot']['status']}
+    except Exception:
+        # Verifier errors, effect IDs and runtime diagnostics can contain input data.
+        summary['status'] = 'fail'
+    code = {'pass': 0, 'blocked': 2, 'fail': 1}[summary['status']]
+    print(json.dumps(summary, indent=2), file=sys.stderr if code == 1 else sys.stdout)
+    return code
 
 
 def main(argv=None):
@@ -48,11 +78,9 @@ def main(argv=None):
                     parser.error('Use --case all or one of: '+', '.join(CASES))
                 return run(CASES if args.case == 'all' else [args.case], timeout=args.timeout,
                            refine=0, private=args.private_terms)
-            result = verify_bundle(args.bundle)
-            if args.godot and result['status'] == 'pass':
-                from adapters.godot4.native_capture import smoke_bundle
-                result['godot'] = smoke_bundle(args.bundle, args.timeout)
-                result['status'] = result['godot']['status']
+            if args.private_terms is not None:
+                return _private_verify(args)
+            result = _verify(args.bundle, args)
         print(json.dumps(result, indent=2))
         return {'blocked': 2, 'pass': 0, 'converted': 0}[result['status']]
     except (OSError, RuntimeError, ValueError, ArithmeticError, LookupError, TypeError, AttributeError, AssertionError,

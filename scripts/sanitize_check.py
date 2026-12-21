@@ -6,15 +6,18 @@ from collections import Counter, defaultdict
 from hashlib import sha256
 from io import BytesIO
 import json
+import os
 from pathlib import Path
 import re
 import stat
+import tempfile
 import unicodedata
 from urllib.parse import unquote
 
 from PIL import Image
 
 
+ROOT = Path(__file__).resolve().parents[1]
 SAMPLES = 'examples/cc0-demo-vfx/'
 MANIFEST = SAMPLES + 'provenance.json'
 # These reports depend on the scan or contain mutable decisions. Scan their contents,
@@ -60,16 +63,74 @@ def _fold(text):
     return re.sub(r'[\s_.\-/\\\u200b-\u200d\ufeff]+', '', unicodedata.normalize('NFKC', text).casefold())
 
 
+def _linked(info):
+    return (stat.S_ISLNK(info.st_mode) or
+            getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def _directory(path):
+    # Inspect the original spelling, including components before any '..'.
+    path = path.absolute()
+    if os.name == 'nt' and (path.drive.startswith('\\\\') or any(
+            ':' in part or part.endswith((' ', '.')) and part != '..' for part in path.parts[1:])):
+        raise ValueError('Unsafe directory')
+    for part in (*reversed(path.parents), path):
+        info = part.lstat()
+        if _linked(info) or not stat.S_ISDIR(info.st_mode):
+            raise ValueError('Unsafe directory')
+    return info
+
+
+def _external_parent(path, root):
+    if not path.name or path.name == '..' or (os.name == 'nt' and (
+            ':' in path.name or path.name.endswith((' ', '.')) or
+            (os.path.isreserved(path) if hasattr(os.path, 'isreserved') else path.is_reserved()))):
+        raise ValueError('Unsafe filename')
+    parent = _directory(path.parent)
+    # Compare physical directory identities as well as spellings (e.g. short names).
+    protected = (ROOT.stat(), _directory(root))
+    directory = path.parent.resolve(strict=True)
+    for ancestor in (directory, *directory.parents):
+        info = ancestor.lstat()
+        if _linked(info) or any(os.path.samestat(info, item) for item in protected):
+            raise ValueError('Expected external file')
+    if not os.path.samestat(parent, directory.stat()):
+        raise ValueError('Directory changed')
+    return parent
+
+
+def _stamp(info):
+    return (info.st_dev, info.st_ino, info.st_mode, info.st_nlink, info.st_size,
+            info.st_mtime_ns, info.st_ctime_ns, getattr(info, 'st_file_attributes', 0))
+
+
+def _read_regular(path, info):
+    if _linked(info) or not stat.S_ISREG(info.st_mode):
+        raise ValueError('Expected regular file')
+    flags = getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0)
+    with open(path, 'rb', opener=lambda name, mode: os.open(name, mode | flags)) as stream:
+        opened = os.fstat(stream.fileno())
+        if not os.path.samestat(info, opened):
+            raise ValueError('File replaced')
+        raw = stream.read()
+        if len(raw) != info.st_size or _stamp(opened) != _stamp(os.fstat(stream.fileno())):
+            raise ValueError('File changed')
+    if _stamp(info) != _stamp(path.lstat()):
+        raise ValueError('File changed')
+    return raw
+
+
 class _Rules:
     """Index literal private terms by prefix to avoid one full scan per catalog entry."""
-    def __init__(self, source):
+    def __init__(self, raw):
         self.index = defaultdict(list)
         self.short = set()
         self.hashes = set()
         self.policy = b'public'
-        if source is None:
+        if raw is None:
             return
-        raw = source.read_bytes()
+        if b'\x00' in raw:
+            raise ValueError('Invalid rules')
         self.policy = b'private:' + sha256(raw).digest()
         for line in raw.decode('utf-8-sig').splitlines():
             term = _fold(line)
@@ -98,15 +159,17 @@ class _Rules:
         return False
 
 
-def _check(text, rules):
+def _check(text, rules, *, bundle=False):
+    original = text
     text = unicodedata.normalize('NFKC', text.replace('\x00', ''))
     text = re.sub(r'\\u([a-fA-F0-9]{4})', lambda m: chr(int(m[1], 16)), text)
     text = unquote(unquote(text)).replace('\\/', '/')
-    if ABSOLUTE.search(text):
-        yield 'absolute_path'
-    if SENSITIVE.search(text):
-        yield 'credential_or_embedded_content'
-    if rules.matches(text):
+    if not bundle:
+        if ABSOLUTE.search(text):
+            yield 'absolute_path'
+        if SENSITIVE.search(text):
+            yield 'credential_or_embedded_content'
+    if rules.matches(text) or (original != text and rules.matches(original)):
         yield 'private_identifier'
 
 
@@ -150,46 +213,74 @@ def _png(raw, texture):
             bounds == (255, 255) for bounds in image.getextrema()))
 
 
-def scoped_scan(root: Path, private_terms: Path | None = None) -> tuple[dict, str]:
-    """Return a public receipt and an in-memory binding to the policy and input files."""
+def _scan(root, private_terms, snapshot=None):
+    # Bundle closure and asset policy belong to verify_bundle. Only export the
+    # exact bytes checked here into its fresh, private working directory.
+    bundle = snapshot is not None
     issues = Counter()
     images = {}
     expected = {}
     count = 0
     rules = _Rules(None)
+    observed = {}
     try:
         if private_terms is not None:
-            if private_terms.resolve().is_relative_to(root.resolve()):
-                raise ValueError('Rules must be external')
-            rules = _Rules(private_terms)
-    except (ValueError, OSError):
+            _external_parent(private_terms, root)
+            info = private_terms.lstat()
+            if info.st_nlink != 1:
+                raise ValueError('Linked rules')
+            rules = _Rules(_read_regular(private_terms, info))
+            observed[private_terms] = _stamp(info)
+        elif bundle:
+            raise ValueError('Missing rules')
+    except (ValueError, OSError, RuntimeError):
         issues['invalid_private_rules'] += 1
 
-    pending = [root]
+    pending = []
+    try:
+        _directory(root.parent)
+        if bundle:
+            _external_parent(snapshot, root)
+        if not issues:
+            pending.append(root)
+    except (ValueError, OSError, RuntimeError):
+        issues['invalid_entry'] += 1
     inventory = {}
     while pending:
         path = pending.pop()
         name = path.relative_to(root).as_posix()
-        found = set(_check(name, rules))
+        found = set(_check(name, rules, bundle=bundle))
         try:
+            if path != root and _stamp(path.parent.lstat()) != observed[path.parent]:
+                raise ValueError('Directory changed')
             info = path.lstat()
-            if stat.S_ISLNK(info.st_mode) or getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            observed[path] = _stamp(info)
+            if _linked(info):
                 found.add('link')
             elif stat.S_ISDIR(info.st_mode):
-                if path == root / '.git' and (path / 'HEAD').is_file():
+                if not bundle and path == root / '.git' and (path / 'HEAD').is_file():
                     continue
+                if bundle:
+                    (snapshot / name).mkdir()
                 pending.extend(path.iterdir())
             elif not stat.S_ISREG(info.st_mode) or path == root:
                 found.add('invalid_entry')
             else:
                 count += 1
-                raw = path.read_bytes()
+                raw = _read_regular(path, info)
                 digest = sha256(raw).hexdigest()
                 if name not in DECISION_FILES:
                     inventory[name] = digest
                 if digest in rules.hashes:
                     found.add('private_asset')
-                if path.suffix.lower() == '.png':
+                if bundle:
+                    found.update(_check(raw.decode('utf-8-sig', 'replace'), rules, bundle=True))
+                    if path.suffix.lower() in {'.png', '.jpg'}:
+                        images[name] = digest
+                    if not found:
+                        with (snapshot / name).open('xb') as stream:
+                            stream.write(raw)
+                elif path.suffix.lower() == '.png':
                     images[name] = digest
                     # IDAT is a compressed binary stream. A random two-byte path
                     # prefix in it is not a file path. Metadata, trailing bytes and
@@ -220,9 +311,17 @@ def scoped_scan(root: Path, private_terms: Path | None = None) -> tuple[dict, st
         except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
             found.add('unreadable_entry')
         issues.update(found)
+    try:
+        _directory(root.parent)
+        if private_terms in observed:
+            _external_parent(private_terms, root)
+        if any(_stamp(path.lstat()) != stamp for path, stamp in observed.items()):
+            issues['changed_entry'] += 1
+    except (ValueError, OSError, RuntimeError):
+        issues['changed_entry'] += 1
     if not count:
         issues['empty_tree'] += 1
-    if images != expected:
+    if not bundle and images != expected:
         issues['provenance_mismatch'] += sum(images.get(k) != expected.get(k) for k in images.keys() | expected.keys())
     scope = sha256(rules.policy + b'\0' + json.dumps(inventory, sort_keys=True).encode()).hexdigest()
     receipt = {'status': 'fail' if issues else 'pass', 'files_scanned': count, 'images': len(images),
@@ -231,26 +330,86 @@ def scoped_scan(root: Path, private_terms: Path | None = None) -> tuple[dict, st
     return receipt, scope
 
 
+def scan_bundle(root: Path, private_terms: Path, snapshot: Path) -> dict:
+    """Apply private policy and stage a new bundle for verification on success."""
+    return _scan(root, private_terms, snapshot)[0]
+
+
+def scoped_scan(root: Path, private_terms: Path | None = None) -> tuple[dict, str]:
+    """Return a public receipt and an in-memory binding to the policy and input files."""
+    return _scan(root, private_terms)
+
+
 def scan(root: Path, private_terms: Path | None = None) -> dict:
     """Only aggregate counts, categories and policy mode leave the scanner."""
     return scoped_scan(root, private_terms)[0]
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--root', type=Path, default=Path(__file__).resolve().parents[1])
-    parser.add_argument('--private-terms', type=Path, help='External UTF-8 file, one literal per line')
-    parser.add_argument('--report', type=Path)
-    args = parser.parse_args()
-    result = scan(args.root, args.private_terms)
-    report = json.dumps(result, indent=2) + '\n'
-    if args.report:
+def _report_parent(args):
+    parent = _external_parent(args.report, args.root)
+    if args.private_terms is not None and args.report.resolve() == args.private_terms.resolve():
+        raise ValueError('Reserved destination')
+    try:
+        args.report.lstat()
+    except FileNotFoundError:
+        return parent
+    raise FileExistsError('Report exists')
+
+
+def _remove_owned(path, owned):
+    try:
+        if os.path.samestat(owned, path.lstat()):
+            path.unlink()
+    except FileNotFoundError:
+        pass
+
+
+def _write_report(args, parent, report):
+    # Stage beside the destination. Publishing a hard link is atomic and cannot
+    # replace an entry created by another process after the checks.
+    if not os.path.samestat(parent, _report_parent(args)):
+        raise ValueError('Directory changed')
+    fd, name = tempfile.mkstemp(dir=args.report.parent)
+    staged = Path(name)
+    owned = os.fstat(fd)
+    try:
+        with os.fdopen(fd, 'wb') as stream:
+            stream.write(report.encode('utf-8'))
+        if (not os.path.samestat(parent, _report_parent(args)) or
+                not os.path.samestat(owned, staged.lstat())):
+            raise ValueError('Destination changed')
         try:
-            if args.private_terms and args.report.resolve() == args.private_terms.resolve():
-                raise ValueError('Invalid destination')
-            args.report.write_text(report, encoding='utf-8', newline='\n')
-        except (ValueError, OSError):
-            parser.exit(2, 'Cannot write report.\n')
+            os.link(staged, args.report)
+            if (not os.path.samestat(parent, _external_parent(args.report, args.root)) or
+                    not os.path.samestat(owned, args.report.lstat())):
+                raise ValueError('Destination changed')
+        except FileExistsError:
+            raise
+        except BaseException:
+            _remove_owned(args.report, owned)
+            raise
+    finally:
+        _remove_owned(staged, owned)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--root', type=Path, default=ROOT)
+    parser.add_argument('--private-terms', type=Path, default=os.environ.get('VFX_PRIVATE_TERMS'),
+                        help='External UTF-8 file, one literal per line')
+    parser.add_argument('--report', type=Path)
+    args = parser.parse_args(argv)
+    try:
+        if args.report:
+            parent = _report_parent(args)
+        result = scan(args.root, args.private_terms)
+        report = json.dumps(result, indent=2) + '\n'
+        if args.report:
+            _write_report(args, parent, report)
+    except (ValueError, OSError, RuntimeError):
+        parser.exit(2, 'Cannot scan or write report.\n')
+    except KeyboardInterrupt:
+        parser.exit(130, 'Interrupted.\n')
     print(report, end='')
     return int(result['status'] != 'pass')
 

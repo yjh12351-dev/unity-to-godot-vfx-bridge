@@ -1,19 +1,19 @@
 {
-  "action": "Resolve the engine issues before tuning any visual parameters.",
-  "category": "render_health",
+  "action": "Capture the missing native engine at all seven sample times.",
+  "category": "missing_input",
   "engines": {
     "godot": {
       "issues": [],
       "status": "pass"
     },
     "unity": {
-      "reason": "RuntimeError",
-      "status": "fail"
+      "reason": "licensed_unity_editor_not_configured",
+      "status": "blocked"
     }
   },
   "failing_samples": [],
-  "ir_digest": "bf74def575522a0c76250669ee82f987b35ccc355778a92f62103796a0d021b7",
-  "status": "fail",
+  "ir_digest": "fe0155f882ebe0cf94b7a902d731f5f6a73d1ce79c37640952fd87be27346f22",
+  "status": "blocked",
   "trials": [],
   "worst_metric": null,
   "worst_ms": null,

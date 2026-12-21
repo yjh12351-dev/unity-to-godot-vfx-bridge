@@ -15,9 +15,9 @@
 
 ## What's New in `v0.4.0`
 
-- **`UberFXSG`-contract ShaderGraph support**: independent Godot 4 `.gdshader` rewrite supporting 4 texture slots (`main_texture`, `detail_noise`, `alpha_override`, `flow`), dual UV scrolling, flow distortion, radial feathering, and `CustomDataModule` dynamic dissolve (zero third-party shader source or textures shipped).
-- **2 new original CC0 Shuriken demos (6 total)**: `PlasmaRing_CC0` (Circle `BurstSpread` + velocity-stretched rays, dual-engine comparison) and `ArcaneDissolve_CC0` (full 4-slot `UberFXSG` + `CustomData` dissolve, Godot 4.7.2 Forward+ L1/L2/L4/L5 pass).
-- **Cross-platform CI & hardening**: GitHub Actions CI green on Linux (Python 3.11 & 3.12) across 130 offline tests, 6 CC0 rebuild checks, and full-tree sanitization (`0` hits), plus Godot 4 `INSTANCE_CUSTOM.w` dissolve & Windows path fixes.
+- **`UberFXSG`-contract ShaderGraph support**: independent Godot 4 `.gdshader` rewrite supporting 4 texture slots (`main_texture`, `detail_noise`, `alpha_override`, `flow`), dual UV scrolling, flow distortion, radial feathering, and finite dissolve parameters. `CustomDataModule` curves, components, and modes are explicitly blocked until a per-particle writer is available.
+- **2 new original CC0 Shuriken demos (6 total)**: `PlasmaRing_CC0` (Circle `BurstSpread` + velocity-stretched rays, dual-engine comparison) and `ArcaneDissolve_CC0` (full 4-slot `UberFXSG` flow-distortion material, Godot 4.7.2 Forward+ capture).
+- **Cross-platform CI & hardening**: GitHub Actions covers Linux and Windows across Python 3.11–3.13 with offline unit tests, 6 CC0 rebuild checks, full-tree sanitization, C# probe-policy tests, and pinned Godot headless import/load smoke checks.
 
 ## Quickstart
 

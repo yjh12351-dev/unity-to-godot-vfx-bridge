@@ -140,7 +140,7 @@ class ShurikenExamples(unittest.TestCase):
                     mat0 = first['appearance']['material']
                     self.assertEqual(mat0['pattern'], 'uberfxsg')
                     self.assertTrue({'texture', 'detail_noise', 'alpha_override', 'flow'} <= set(mat0))
-                    self.assertEqual(mat0['parameters']['custom_data_dissolve'], 1.0)
+                    self.assertEqual(mat0['parameters']['custom_data_dissolve'], 0.0)
                     self.assertEqual(mat0['parameters']['distortion_enabled'], 1.0)
                     starts = [0, 0]
                 else:

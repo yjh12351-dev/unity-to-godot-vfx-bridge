@@ -75,7 +75,7 @@
               1.0
             ],
             "billboard_radial_feather": 0.16,
-            "custom_data_dissolve": 1.0,
+            "custom_data_dissolve": 0.0,
             "detail_noise_enabled": 1.0,
             "detail_scroll_speed": [
               -0.24,
@@ -91,7 +91,7 @@
             ],
             "dissolve_amount": 0.08,
             "dissolve_channel": 0.0,
-            "dissolve_dynamic": 1.0,
+            "dissolve_dynamic": 0.0,
             "dissolve_fade_range": [
               0.28,
               0.98
@@ -549,7 +549,6 @@
     "mapped_modules": {
       "layer_0": [
         "ColorModule",
-        "CustomDataModule",
         "EmissionModule",
         "InitialModule",
         "RotationModule",
@@ -565,7 +564,7 @@
         "SizeModule"
       ]
     },
-    "prefab_sha256": "e3d62f093a0cc4426ab3bb9927378ee292e7d6d1947d00ced8d8308be99c30e8",
+    "prefab_sha256": "d92b7bb828d63082111c0cdb4fa31c5cfb20d2f60244ab28ec352463ab44092c",
     "profile": "unity_shuriken"
   },
   "space": "RH_Y_UP_METRES_LINEAR",

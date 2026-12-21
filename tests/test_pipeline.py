@@ -43,7 +43,26 @@ class IntegrationTests(unittest.TestCase):
         with self.assertRaises(ValidationError):
             validate(self.ir)
 
-    def test_mesh_contact_and_cycle_fail_closed(self):
+    def test_failed_preflight_invalidates_prior_decisions(self):
+        case = self.examples / self.name
+        (case / 'evidence').mkdir(parents=True)
+        save_json(case / 'evidence/report.json', {
+            'case': self.name, 'status': 'pass', 'gates': {}, 'evidence_digest': 'old',
+        })
+        save_json(self.examples / 'review-index.json', {
+            self.name: {'visual_accepted': True, 'native_verified': True, 'playable': True}
+        })
+        failed = {'status': 'fail', 'files_scanned': 1, 'images': 0, 'private_rules': True,
+                  'hits': 1, 'findings': {'private_identifier': 1}}
+        with patch.object(run_all, 'EXAMPLES', self.examples), \
+                patch.object(run_all, 'CASES', (self.name,)):
+            self.assertEqual(run_all._invalidate_preflight(failed), None)
+        index = json.loads((self.examples / 'review-index.json').read_bytes())[self.name]
+        self.assertFalse(index['visual_accepted'])
+        self.assertFalse(index['native_verified'])
+        self.assertEqual(json.loads((case / 'evidence/report.json').read_bytes())['status'], 'blocked')
+        self.assertEqual(json.loads((self.examples / 'sanitize-report.json').read_bytes()), failed)
+
         a, b = self.ir['layers'][:2]
         a['sub_emitters'] = [{'layer':b['id'], 'event':'collision'}]
         with self.assertRaisesRegex(ValueError, 'collider'):
@@ -56,6 +75,30 @@ class IntegrationTests(unittest.TestCase):
         b['renderer']['kind'] = 'mesh'
         with self.assertRaisesRegex(ValueError, 'unbound mesh'):
             validate(self.ir)
+
+    def test_preflight_invalidates_index_before_rejecting_linked_report(self):
+        case = self.examples / self.name
+        evidence = case / 'evidence'
+        evidence.mkdir(parents=True)
+        save_json(evidence / 'report.json', {'status': 'pass'})
+        save_json(self.examples / 'review-index.json', {
+            self.name: {'visual_accepted': True, 'native_verified': True, 'playable': True}
+        })
+        outside = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, outside, ignore_errors=True)
+        shutil.rmtree(evidence)
+        try:
+            evidence.symlink_to(outside, target_is_directory=True)
+        except OSError:
+            self.skipTest('Directory links are unavailable')
+        failed = {'status': 'fail', 'files_scanned': 1, 'images': 0, 'private_rules': True,
+                  'hits': 1, 'findings': {'unsupported_file': 1}}
+        with patch.object(run_all, 'EXAMPLES', self.examples), \
+                patch.object(run_all, 'CASES', (self.name,)):
+            with self.assertRaisesRegex(ValueError, 'escaped the examples tree|Symlink|reparse'):
+                run_all._invalidate_preflight(failed)
+        index = json.loads((self.examples / 'review-index.json').read_bytes())[self.name]
+        self.assertFalse(index['visual_accepted'] or index['native_verified'] or index['playable'])
 
     def test_transparency_and_reflected_local_forward(self):
         from core.transforms import sample_shape, transparent_order
@@ -86,6 +129,22 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(validate(self.ir, bindings={'event_source':{'kind':'driver','verified':True}}), [])
         with self.assertRaisesRegex(ValueError, 'Unresolved runtime contracts'):
             compile_particles(self.ir)
+
+    def test_procedural_box_and_hemisphere_shapes_compile(self):
+        for kind in ('box', 'hemisphere'):
+            with self.subTest(kind=kind):
+                ir = json.loads(json.dumps(self.ir))
+                layer = ir['layers'][0]
+                layer['shape'].update(kind=kind, radius_m=1.0, box_size_m=[2.0, 3.0, 4.0], radius_thickness=1.0)
+                layer['emission'].update(count=4)
+                layer['appearance']['material'].update(pattern='flame', blend='add')
+                ir['layers'] = [layer]
+                result = compile_particles(ir)
+                self.assertEqual(len(result['particles']), 4)
+                if kind == 'box':
+                    positions = [row['position'] for row in result['particles']]
+                    self.assertTrue(all(-1 <= p[0] <= 1 and -1.5 <= p[1] <= 1.5 and -2 <= p[2] <= 2
+                                        for p in positions))
 
     def test_full_peak_is_not_sample_peak_and_death_is_exclusive(self):
         self.assertEqual(theoretical_peak([dict(start=0, life=1),dict(start=1,life=1)]), 1)

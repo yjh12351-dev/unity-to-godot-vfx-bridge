@@ -8,15 +8,26 @@ import re
 
 import numpy as np
 
+from core.adapter_base import effective_layer_end_times
 from core.transforms import change_basis, quat_matrix, quaternion_in_basis, unit
 from core.validation import validate
 from vfx_ir_bridge.uberfx import normalize_uberfx_material
 from .shuriken_curves import appearance, bounds, curve, motion, scalar
-from .unity_assets import Assets, documents, file_id, parse_material, reference_kind, safe_path
+from .unity_assets import (Assets, MAX_YAML_BYTES, _check_link, documents, file_id, parse_material, reference_kind,
+                           read_limited, safe_path)
 
-SHAPES = {0: 'sphere', 1: 'sphere', 2: 'hemisphere', 3: 'hemisphere', 4: 'cone', 5: 'box', 6: 'mesh',
-          7: 'cone', 8: 'cone', 9: 'cone', 10: 'circle', 11: 'circle', 12: 'edge', 13: 'mesh', 14: 'mesh',
-          15: 'box', 16: 'box'}
+
+SHAPES = {0: 'sphere', 1: 'sphere', 2: 'hemisphere', 3: 'hemisphere', 4: 'cone', 5: 'box',
+          6: 'mesh', 7: 'cone', 8: 'cone', 9: 'cone', 10: 'circle', 11: 'circle',
+          12: 'edge', 13: 'mesh', 14: 'mesh', 15: 'box', 16: 'box'}
+UNSUPPORTED_SHAPES = {
+    7: 'Cone shell sampling is not represented by the IR',
+    8: 'Cone volume sampling is not represented by the IR',
+    9: 'Cone volume shell sampling is not represented by the IR',
+    15: 'Box shell sampling is not represented by the IR',
+    16: 'Box edge sampling is not represented by the IR',
+}
+
 MODES = ('random', 'loop', 'ping_pong', 'burst_spread')
 MODULES = {'InitialModule', 'ShapeModule', 'EmissionModule', 'SizeModule', 'ColorModule', 'UVModule',
            'SubModule', 'CustomDataModule', 'ClampVelocityModule', 'LimitVelocityModule', 'VelocityModule', 'ForceModule',
@@ -36,8 +47,11 @@ def _shape(module, loss):
         loss('Unsupported shape requires an emission sampler', 'unsupported_module')
     if kind == 'mesh':
         loss('Shape requires a mesh sampler', 'target_mesh')
+    if code in UNSUPPORTED_SHAPES:
+        loss(UNSUPPORTED_SHAPES[code], 'unsupported_module')
     if code in (8, 9, 15, 16):
         loss('Cone volume depth or box boundary sampling is omitted')
+
     if any(module.get(k) for k in ('randomDirectionAmount', 'sphericalDirectionAmount', 'randomPositionAmount')):
         loss('Shape direction and position randomization are omitted')
     if file_id(module.get('m_Texture')):
@@ -103,7 +117,7 @@ def _emission(ps, main, gravity, loss):
             for i in range(cycles):
                 when = time+i*interval
                 if when >= duration:
-                    loss('Burst outside the system cycle omitted')
+                    loss('Burst outside the system cycle requires a driver', 'driver')
                     break
                 bursts.append(dict(time_s=when, count=count))
     bursts.sort(key=lambda b: b['time_s'])
@@ -258,12 +272,14 @@ class UnsupportedPrefab(ValueError):
 def parse_prefab(path: Path, unity_root: Path | None = None, *, asset_dir: Path | None = None,
                  urp_root: Path | None = None) -> dict:
     """Analyze one flattened prefab. Optionally stage portable assets below a bundle root."""
-    path = safe_path(path)
+    raw_path = Path(path)
+    _check_link(raw_path)
+    path = safe_path(raw_path)
     root = safe_path(unity_root) if unity_root is not None else next(
         (p for p in path.parents if p.name == 'Assets'), path.parent)
     if not root.is_dir() or not path.is_relative_to(root):
         raise ValueError('Prefab outside Unity asset root')
-    data = path.read_bytes()
+    data = read_limited(path, MAX_YAML_BYTES)
     docs = list(documents(data))
     systems = [(ref, d) for ref, kind, d in docs if kind == 'ParticleSystem']
     kinds = {kind for _, kind, _ in docs}
@@ -337,8 +353,12 @@ def parse_prefab(path: Path, unity_root: Path | None = None, *, asset_dir: Path 
         custom_data_enabled = bool(custom_data.get('enabled', custom_data.get('m_Enabled', 0)))
         if custom_data_enabled and profile.get('pattern') != 'uberfxsg':
             loss('CustomDataModule requires a translated material input', 'external_resource')
+        elif custom_data_enabled:
+            loss('CustomDataModule curves require a per-particle custom-data writer', 'unsupported_module')
         if profile.get('pattern') == 'uberfxsg':
-            profile = normalize_uberfx_material(profile, custom_data_dissolve=custom_data_enabled)
+            profile = normalize_uberfx_material(profile, custom_data_dissolve=False)
+            if profile['parameters'].get('distortion_strength', 0.0) > 1e-4 and not profile.get('flow'):
+                loss('Active distortion requires a flow texture', 'external_resource')
         transform = _transform(go, by_owner, by_id, parents, objects, loss)
         if ps.get('scalingMode') and ('parent' in transform or transform['scale'] != [1, 1, 1]):
             loss('Layer TRS retains hierarchy scale without local-only or shape-only scaling modes')
@@ -360,5 +380,8 @@ def parse_prefab(path: Path, unity_root: Path | None = None, *, asset_dir: Path 
               source=source, window_s=max(5.1, window), resources=list(assets.resources.values()),
               layers=list(layers.values()), runtime_contracts=contracts,
               camera=dict(position_m=[0, 0, 6], target_m=[0, 0, 0], up=[0, 1, 0], ortho_height_m=4, pixels=512))
+    ends = effective_layer_end_times(ir)
+    finite_ends = [end for end in ends.values() if math.isfinite(end)]
+    ir['window_s'] = max(ir['window_s'], *finite_ends) if finite_ends else ir['window_s']
     validate(ir, root=assets.destination, require_complete=False, check_files=asset_dir is not None)
     return ir

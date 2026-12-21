@@ -10,8 +10,11 @@ import re
 import shutil
 import stat
 import tempfile
+from uuid import uuid4
 
-from core.adapter_base import SAMPLES, fingerprint, run_case, save_json
+from adapters._output import capture_destination, publish_capture, write_files
+from adapters.unity_urp.unity_assets import safe_path
+from core.adapter_base import SAMPLES, fingerprint, run_case
 from core.particles import compile_particles, particles_equal
 
 name = 'unity'
@@ -94,11 +97,6 @@ def _prefab():
             .replace('BIRTHS', _guid('particles.json')).replace('LIGHT', _guid('Light.shader')))
 
 
-def _write(path, text):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding='utf8', newline='\n')
-
-
 def emit(ir: dict, destination: Path) -> Path:
     project = Path(destination)
     particles = compile_particles(ir)
@@ -106,20 +104,23 @@ def emit(ir: dict, destination: Path) -> Path:
     dependencies = {PACKAGE: URP, 'com.unity.modules.particlesystem': '1.0.0',
                     'com.unity.modules.physics': '1.0.0', 'com.unity.modules.imageconversion': '1.0.0',
                     'com.unity.modules.jsonserialize': '1.0.0'}
-    save_json(project / 'Packages/manifest.json', {'dependencies': dependencies})
-    _write(project / 'ProjectSettings/ProjectVersion.txt', f'm_EditorVersion: {EDITOR}\n')
-    _write(project / 'ProjectSettings/ProjectSettings.asset', SETTINGS)
-    _write(assets / 'Effect.prefab', _prefab())
-    save_json(assets / 'particles.json', particles)
+    files = {
+        project / 'Packages/manifest.json': {'dependencies': dependencies},
+        project / 'ProjectSettings/ProjectVersion.txt': f'm_EditorVersion: {EDITOR}\n',
+        project / 'ProjectSettings/ProjectSettings.asset': SETTINGS,
+        assets / 'Effect.prefab': _prefab(), assets / 'particles.json': particles,
+        project / 'recipe.json': ir,
+        project / 'signature.json': {'recipe': fingerprint(ir), 'births': fingerprint(particles)},
+    }
     for filename in ('Light.shader', 'NativePlayback.cs', *SCRIPTS):
         path = assets / 'Editor' / filename if filename in SCRIPTS else assets / filename
-        _write(path, (HERE / filename).read_text('utf8'))
+        files[path] = (HERE / filename).read_text('utf8')
     for filename, importer in [('NativePlayback.cs', 'MonoImporter'), ('particles.json', 'TextScriptImporter'),
                                ('Light.shader', 'ShaderImporter'), ('Effect.prefab', 'PrefabImporter')]:
-        _write(assets / (filename + '.meta'), f'fileFormatVersion: 2\nguid: {_guid(filename)}\n'
-               f'{importer}:\n  externalObjects: {{}}\n  userData:\n  assetBundleName:\n  assetBundleVariant:\n')
-    save_json(project / 'recipe.json', ir)
-    save_json(project / 'signature.json', {'recipe': fingerprint(ir), 'births': fingerprint(particles)})
+        files[assets / (filename + '.meta')] = (
+            f'fileFormatVersion: 2\nguid: {_guid(filename)}\n'
+            f'{importer}:\n  externalObjects: {{}}\n  userData:\n  assetBundleName:\n  assetBundleVariant:\n')
+    write_files(files)
     return project
 
 
@@ -165,9 +166,9 @@ def parse_material(source: Path) -> dict:
 
 
 def _workspace():
-    base = Path(os.environ.get('UNITY_WORK_ROOT') or tempfile.gettempdir()).resolve()
+    base = safe_path(os.environ.get('UNITY_WORK_ROOT') or tempfile.gettempdir()).resolve()
     base.mkdir(parents=True, exist_ok=True)
-    return Path(tempfile.mkdtemp(prefix='unity-case-', dir=base))
+    return base / f'unity-case-{uuid4().hex}'
 
 
 def _stage_shuriken(project, staging, ir):
@@ -257,7 +258,8 @@ def _editor_log_has_error(text):
 
 
 def _capture_once(project: Path, destination: Path, timeout_s: float, shuriken_ir=None) -> Path:
-    """Run one GPU editor in a disposable generated project. Retain logs off-tree."""
+    """Run one GPU editor in a disposable generated project."""
+    dest = capture_destination(destination)
     editor = os.environ.get('UNITY_EDITOR')
     if not editor or not Path(editor).is_file():
         raise FileNotFoundError('Set UNITY_EDITOR to a licensed Unity 2022.3 Editor executable (URP 14)')
@@ -273,14 +275,26 @@ def _capture_once(project: Path, destination: Path, timeout_s: float, shuriken_i
             raise ValueError('NativeCapture requires a generated project. Use capture_shuriken for Shuriken.')
         ir = parse(project)
         method = 'Bridge.NativeCapture.Run'
-    work = _workspace()
+    work = safe_path(_workspace())
+    # Only claim a fresh directory. Never remove a pre-existing or replaced one.
+    work.mkdir(mode=0o700)
+    owned = work.lstat()
+    try:
+        data = _run_capture(work, project, ir, editor, method, timeout_s, shuriken)
+        return publish_capture(work / 'output', dest, data)
+    finally:
+        if os.path.samestat(owned, safe_path(work).lstat()):
+            shutil.rmtree(work)
+
+
+def _run_capture(work, project, ir, editor, method, timeout_s, shuriken):
     staging = work / 'project'
     output = work / 'output'
-    cache = work.parent / 'unity-upm-cache'
+    cache = safe_path(work.parent / 'unity-upm-cache')
     cache.mkdir(exist_ok=True)
     env = dict(os.environ, TEMP=str(work), TMP=str(work), TMPDIR=str(work),
-               UPM_CACHE_ROOT=str(cache), UPM_NPM_CACHE_PATH=str(cache / 'npm'),
-               UPM_CACHE_PATH=str(cache / 'packages'), UPM_GIT_LFS_CACHE_PATH=str(cache / 'git-lfs'),
+               UPM_CACHE_ROOT=str(cache), UPM_NPM_CACHE_PATH=str(safe_path(cache / 'npm')),
+               UPM_CACHE_PATH=str(safe_path(cache / 'packages')), UPM_GIT_LFS_CACHE_PATH=str(safe_path(cache / 'git-lfs')),
                BRIDGE_OUTPUT=str(output), BRIDGE_WINDOW_S=str(ir['window_s']))
     for key in ('NATIVE_SELFCHECK_PNG', 'NATIVE_MARKER'):
         env.pop(key, None)
@@ -295,14 +309,14 @@ def _capture_once(project: Path, destination: Path, timeout_s: float, shuriken_i
             emit(ir, staging)
             manifest = _manifest(staging)
             manifest['dependencies'][PACKAGE] = _manifest(project)['dependencies'][PACKAGE]
-            save_json(staging / 'Packages/manifest.json', manifest)
+            write_files({staging / 'Packages/manifest.json': manifest})
         requested = os.environ.get('VFX_URP_VERSION')
         if requested:
             if not is_urp14(requested):
                 raise ValueError('Expected a concrete URP 14 version')
             manifest = _manifest(staging)
             manifest['dependencies'][PACKAGE] = requested
-            save_json(staging / 'Packages/manifest.json', manifest)
+            write_files({staging / 'Packages/manifest.json': manifest})
         run_case(command, cwd=work, timeout_s=timeout_s, log=work / 'process.log', env=env)
         text = log.read_text('utf8', errors='replace')
         if _editor_log_has_error(text):
@@ -320,20 +334,14 @@ def _capture_once(project: Path, destination: Path, timeout_s: float, shuriken_i
             with Image.open(output / f'{ms}.png') as image:
                 image.load()
     except TimeoutError as exc:
-        raise TimeoutError(f'Unity case timed out. Private logs in {work}') from exc
+        raise TimeoutError('Unity case timed out') from exc
     except Exception as exc:
-        raise RuntimeError(f'Unity capture failed. Private logs in {work}') from exc
-    finally:
-        shutil.rmtree(staging, ignore_errors=True)
-    dest = Path(destination)
-    dest.mkdir(parents=True, exist_ok=True)
-    for ms in SAMPLES:
-        shutil.copyfile(output / f'{ms}.png', dest / f'{ms}.png')
-    save_json(dest / 'capture.json', data)
-    return dest / 'capture.json'
+        raise RuntimeError('Unity capture failed') from exc
+    return data
 
 
 def _capture_pair(project, destination, timeout_s, shuriken_ir=None):
+    dest = capture_destination(destination)
     with tempfile.TemporaryDirectory(prefix='pair-') as tmp:
         receipts = []
         for tag in ('first', 'repeat'):
@@ -347,12 +355,7 @@ def _capture_pair(project, destination, timeout_s, shuriken_ir=None):
         if shuriken_ir is not None and not data['repeat_verified']:
             raise RuntimeError('Shuriken capture metadata or PNG hashes differ between runs')
         data['ir_digest'] = fingerprint(shuriken_ir if shuriken_ir is not None else parse(project))
-        dest = Path(destination)
-        dest.mkdir(parents=True, exist_ok=True)
-        for ms in SAMPLES:
-            shutil.copyfile(Path(tmp) / 'first' / f'{ms}.png', dest / f'{ms}.png')
-        save_json(dest / 'capture.json', data)
-        return dest / 'capture.json'
+        return publish_capture(Path(tmp) / 'first', dest, data)
 
 
 def capture(project: Path, destination: Path, timeout_s: float = 300) -> Path:

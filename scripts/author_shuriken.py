@@ -469,7 +469,8 @@ def _gradient(keys) -> str:
     return "\n".join(rows)
 
 
-def _particle_system(file_id: int, go_id: int, *, kind: str, child_id: int | None = None) -> str:
+def _particle_system(file_id: int, go_id: int, *, kind: str, child_id: int | None = None,
+                     custom_data_override: int | None = None) -> str:
     shape_type, arc_mode, align_dir, custom_data_enabled = 0, 0, 0, 0
     uv_enabled = int(kind in ('embers', 'spark', 'glint'))
     gravity = -.012 if kind == 'smoke' else 0
@@ -493,7 +494,7 @@ def _particle_system(file_id: int, go_id: int, *, kind: str, child_id: int | Non
         sizes = [(0, .62), (.2, 1.05), (.75, .92), (1, .36)]
     elif kind == "arcane_core":
         life, speed, size, radius, count = 2.25, .06, 1.35, .10, 8
-        shape_type, arc_mode, custom_data_enabled, rot_speed = 10, 3, 1, .32
+        shape_type, arc_mode, custom_data_enabled, rot_speed = 10, 3, 0, .32
         colors = [(0, .95, .92, 1.0, .94), (.3, .52, .84, 1.0, .96),
                   (.74, .78, .38, .98, .72), (1, .42, .14, .78, 0)]
         sizes = [(0, .52), (.22, .96), (.74, 1.18), (1, 1.30)]
@@ -531,6 +532,8 @@ def _particle_system(file_id: int, go_id: int, *, kind: str, child_id: int | Non
       properties: 0
       emitProbability: 1
 '''
+    if custom_data_override is not None:
+        custom_data_enabled = custom_data_override
     custom_data_block = (
         "  CustomDataModule:\n"
         "    serializedVersion: 2\n"

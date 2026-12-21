@@ -9,8 +9,9 @@ import re
 import shutil
 import tempfile
 
-from core.adapter_base import SAMPLES, fingerprint, save_json
-from .parser_emitter import EXPORT, HERE, PROJECT, launch
+from core.adapter_base import SAMPLES, fingerprint
+from adapters._output import capture_destination, publish_capture
+from .parser_emitter import EXPORT, HERE, PROJECT, _validate_project_tree, launch
 
 HOST = '''[gd_scene load_steps=2 format=3]
 
@@ -46,9 +47,8 @@ def _smoke(text, folder):
 
 def smoke_bundle(folder, timeout):
     """Import under a subdirectory and check engine-side bindings, not image quality."""
-    if not shutil.which(os.environ.get('GODOT_BIN', 'godot')):
-        return dict(status='blocked', reason='godot_executable_unavailable')
     from vfx_ir_bridge.converter import verify_bundle
+    folder = _validate_project_tree(folder)
     with tempfile.TemporaryDirectory(prefix='scene-import-') as tmp:
         root = Path(tmp)
         scene = root / 'project'
@@ -68,8 +68,18 @@ def smoke_bundle(folder, timeout):
         return _smoke(log, folder)
 
 
+def _native_paths(project, destination):
+    project = _validate_project_tree(project)
+    destination = capture_destination(destination)
+    project_real = project.resolve(strict=True)
+    destination_real = destination.resolve(strict=False)
+    if destination_real == project_real or project_real in destination_real.parents:
+        raise ValueError('Capture output must be outside the source project')
+    return project, destination
+
+
 def capture_native(project, destination, timeout_s):
-    """Two fresh processes at 60 Hz; measure an auxiliary, independent world using the same GPU slots."""
+    project, destination = _native_paths(project, destination)
     with tempfile.TemporaryDirectory(prefix='shuriken-native-') as tmp:
         base = Path(tmp)
         scene = base / 'source'
@@ -88,14 +98,11 @@ def capture_native(project, destination, timeout_s):
         receipt = measurements[0]
         stable = fingerprint(receipt) == fingerprint(measurements[1])
         receipt.update(ir_digest=fingerprint(ir), shader_errors=0, repeat_verified=stable)
-        destination.mkdir(parents=True, exist_ok=True)
-        for ms in SAMPLES:
-            shutil.copyfile(base/'first'/f'{ms}.png', destination/f'{ms}.png')
-        save_json(destination/'capture.json', receipt)
-    return destination/'capture.json'
+        return publish_capture(base/'first', destination, receipt)
 
 
 def export_native(project, ir, capture, timeout):
+    project = _validate_project_tree(project)
     with tempfile.TemporaryDirectory(prefix='shuriken-export-') as tmp:
         root = Path(tmp)
         scene = root / 'project'
