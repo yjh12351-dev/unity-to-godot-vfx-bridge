@@ -8,7 +8,7 @@ import shutil
 import tempfile
 from PIL import Image
 from core.adapter_base import SAMPLES, fingerprint, save_json, run_case
-from core.particles import compile_particles
+from core.particles import compile_particles, particles_equal
 
 name = 'godot'
 HERE = Path(__file__).parent
@@ -64,7 +64,7 @@ def emit(ir, destination):
 def parse(source):
     src = Path(source)
     ir = json.loads((src/'recipe.json').read_bytes())
-    if compile_particles(ir) != json.loads((src/'particles.json').read_bytes()):
+    if not particles_equal(compile_particles(ir), json.loads((src/'particles.json').read_bytes())):
         raise ValueError('Birth events diverged from the portable recipe')
     if (src/'effect.tscn').read_text('utf8') != SCENE:
         raise ValueError('Unsupported scene layout')

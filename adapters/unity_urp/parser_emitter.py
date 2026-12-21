@@ -12,7 +12,7 @@ import stat
 import tempfile
 
 from core.adapter_base import SAMPLES, fingerprint, run_case, save_json
-from core.particles import compile_particles
+from core.particles import compile_particles, particles_equal
 
 name = 'unity'
 HERE = Path(__file__).resolve().parent
@@ -143,7 +143,7 @@ def parse(source: Path) -> dict:
     ir = json.loads(recipe.read_bytes())
     assets = project / ASSETS
     particles = json.loads((assets / 'particles.json').read_bytes())
-    if compile_particles(ir) != particles or json.loads((project / 'signature.json').read_bytes()) != {
+    if not particles_equal(compile_particles(ir), particles) or json.loads((project / 'signature.json').read_bytes()) != {
             'recipe': fingerprint(ir), 'births': fingerprint(particles)}:
         raise ValueError('Recipe or birth events diverged')
     if (assets / 'Effect.prefab').read_text('utf8') != _prefab():

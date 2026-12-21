@@ -49,3 +49,19 @@ def compile_particles(ir):
                                   height=app['size_m'][1]*scale, pivot=ren['pivot'], color=app['color_linear'],
                                   opacity=keys('opacity'), size=keys('size'), phase=rnd(2)*math.tau))
     return out
+
+
+def round_floats(value, digits=12):
+    """Canonicalize float precision across OS libm implementations (1-ULP trig drift)."""
+    if isinstance(value, float):
+        rounded = round(value, digits)
+        return 0.0 if rounded == 0.0 else rounded
+    if isinstance(value, list):
+        return [round_floats(item, digits) for item in value]
+    if isinstance(value, dict):
+        return {k: round_floats(v, digits) for k, v in value.items()}
+    return value
+
+
+def particles_equal(a, b, digits=12):
+    return round_floats(a, digits) == round_floats(b, digits)

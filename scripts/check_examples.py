@@ -11,7 +11,8 @@ from PIL import Image
 
 from adapters.godot4 import parser_emitter as godot
 from adapters.unity_urp import parser_emitter as unity
-from core.adapter_base import save_json
+from core.adapter_base import fingerprint, save_json
+from core.particles import round_floats
 from scripts.author_examples import SAMPLES, make
 from scripts.author_shuriken import build, NATIVE_CASES
 from adapters.godot4.native_capture import attach_host
@@ -48,6 +49,7 @@ def _inventory(directory):
     result = {}
     for path in directory.rglob('*'):
         if path.is_file():
+            rel = path.relative_to(directory).as_posix()
             raw = path.read_bytes()
             if path.suffix.lower() == '.png':
                 # Compare decoded pixel payloads so zlib implementation differences
@@ -55,10 +57,20 @@ def _inventory(directory):
                 with Image.open(path) as img:
                     img.load()
                     raw = f'{img.mode}:{img.width}x{img.height}:'.encode('ascii') + img.tobytes()
+            elif path.name == 'particles.json':
+                # Normalize 1-ULP trig drift between platform math libraries.
+                raw = json.dumps(round_floats(json.loads(raw)), sort_keys=True, separators=(',', ':')).encode('utf-8')
+            elif path.name == 'signature.json':
+                # Verify signature.json binds the companion particles.json without failing on 1-ULP hash drift.
+                sig = json.loads(raw)
+                companion = directory / 'Assets/Bridge/particles.json'
+                if companion.is_file() and sig.get('births') == fingerprint(json.loads(companion.read_bytes())):
+                    sig = {'recipe': sig.get('recipe'), 'births_bound': True}
+                raw = json.dumps(sig, sort_keys=True, separators=(',', ':')).encode('utf-8')
             else:
                 # Text files from a checkout with CRLF are equivalent.
                 raw = raw.replace(b'\r\n', b'\n')
-            result[path.relative_to(directory).as_posix()] = sha256(raw).hexdigest()
+            result[rel] = sha256(raw).hexdigest()
     return result
 
 
