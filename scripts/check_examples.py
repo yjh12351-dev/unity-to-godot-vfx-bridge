@@ -7,6 +7,8 @@ import json
 from pathlib import Path
 import tempfile
 
+from PIL import Image
+
 from adapters.godot4 import parser_emitter as godot
 from adapters.unity_urp import parser_emitter as unity
 from core.adapter_base import save_json
@@ -47,8 +49,14 @@ def _inventory(directory):
     for path in directory.rglob('*'):
         if path.is_file():
             raw = path.read_bytes()
-            # Text files from a checkout with CRLF are equivalent.
-            if path.suffix != '.png':
+            if path.suffix.lower() == '.png':
+                # Compare decoded pixel payloads so zlib implementation differences
+                # across OSes never invalidate identical PNG imagery.
+                with Image.open(path) as img:
+                    img.load()
+                    raw = f'{img.mode}:{img.width}x{img.height}:'.encode('ascii') + img.tobytes()
+            else:
+                # Text files from a checkout with CRLF are equivalent.
                 raw = raw.replace(b'\r\n', b'\n')
             result[path.relative_to(directory).as_posix()] = sha256(raw).hexdigest()
     return result
@@ -66,8 +74,10 @@ def check(name, case_dir):
         for adapter in (godot, unity):
             tree = case_dir / adapter.name
             source = _inventory(root / adapter.name)
-            if _inventory(tree) != source:
-                raise ValueError('Unrecognized project files')
+            actual = _inventory(tree)
+            if actual != source:
+                diff = sorted(k for k in (actual.keys() | source.keys()) if actual.get(k) != source.get(k))
+                raise ValueError(f'Unrecognized project files ({name}/{adapter.name}): {diff[:8]}')
             if name in NATIVE_CASES:
                 if adapter is godot and verify_bundle(tree, preview=True)['status'] != 'pass':
                     raise ValueError('Invalid conversion')
