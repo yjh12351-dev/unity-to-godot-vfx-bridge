@@ -101,7 +101,7 @@ def check(name, case_dir):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--new-root', type=Path, help='Create all four pairs of projects in a new external directory')
+    parser.add_argument('--new-root', type=Path, help='Create all six pairs of projects in a new external directory')
     args = parser.parse_args()
     root = SAMPLES
     if args.new_root:
