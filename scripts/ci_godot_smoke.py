@@ -39,23 +39,23 @@ def download(url: str, destination: Path) -> None:
 
 
 def official_digest(archive: str) -> str:
-    sums = urllib.request.urlopen(f"{RELEASE}/SHA256-SUMS.txt", timeout=120).read().decode("ascii")
+    sums = urllib.request.urlopen(f"{RELEASE}/SHA512-SUMS.txt", timeout=120).read().decode("ascii")
     for line in sums.splitlines():
         fields = line.split()
         if len(fields) >= 2 and Path(fields[-1].lstrip("*")).name == archive:
             digest = fields[0].lower()
-            if re.fullmatch(r"[0-9a-f]{64}", digest):
+            if re.fullmatch(r"[0-9a-f]{128}", digest):
                 return digest
-    raise SystemExit("The pinned official release has no matching SHA256 entry")
+    raise SystemExit("The pinned official release has no matching SHA512 entry")
 
 
 def verify_digest(path: Path, wanted: str) -> None:
-    digest = hashlib.sha256()
+    digest = hashlib.sha512()
     with path.open("rb") as source:
         for chunk in iter(lambda: source.read(1024 * 1024), b""):
             digest.update(chunk)
     if digest.hexdigest() != wanted:
-        raise SystemExit("Godot archive SHA256 verification failed")
+        raise SystemExit("Godot archive SHA512 verification failed")
 
 
 def safe_extract(archive: Path, destination: Path) -> None:

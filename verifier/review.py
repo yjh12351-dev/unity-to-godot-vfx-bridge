@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -14,6 +15,30 @@ from scripts.check_examples import CASES, SAMPLES as EXAMPLES, ROOT, check
 from scripts.sanitize_check import scoped_scan
 from verifier import gate_ir_lint, gate_perf_export, gate_visual_align, verify_runtime
 from verifier.run_all import FRESH_CAPTURE_SCOPE, INDEX, REPORT, SCAN, evidence_identity, status
+
+
+def _close_equal(a, b, *, rel_tol=1e-9, abs_tol=1e-12) -> bool:
+    """Compare nested verification dicts while tolerating 1-ULP cross-CPU/BLAS float drift."""
+    if type(a) is bool or type(b) is bool:
+        return a is b
+    if isinstance(a, float) or isinstance(b, float):
+        if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+            return math.isclose(float(a), float(b), rel_tol=rel_tol, abs_tol=abs_tol)
+        return False
+    if type(a) is not type(b):
+        return False
+    if isinstance(a, dict):
+        if a.keys() != b.keys():
+            return False
+        return all(_close_equal(a[k], b[k], rel_tol=rel_tol, abs_tol=abs_tol) for k in a)
+    if isinstance(a, list):
+        return len(a) == len(b) and all(_close_equal(x, y, rel_tol=rel_tol, abs_tol=abs_tol) for x, y in zip(a, b))
+    return a == b
+
+
+def _strip_float_digest(entry: dict) -> dict:
+    """Drop the float-sensitive summary hash; raw PNG bytes are already locked by image_sha256."""
+    return {k: v for k, v in entry.items() if k != 'digest'}
 
 
 def record(name, reviewer, version, approved, private_terms=None):
@@ -67,12 +92,14 @@ def record(name, reviewer, version, approved, private_terms=None):
         measured = gate_visual_align.run(ir, root)
         for engine in ('godot', 'unity'):
             stored = gates['L2'][engine]
-            if stored['status'] == 'pass' and (measured[engine]['status'] != 'pass' or measured[engine] != stored):
+            if stored['status'] == 'pass' and (
+                    measured[engine]['status'] != 'pass'
+                    or not _close_equal(_strip_float_digest(measured[engine]), _strip_float_digest(stored))):
                 raise ValueError('Capture changed; rerun verification')
         if (measured['health_thresholds'] != gates['L2']['thresholds'] or
                 measured['thresholds'] != gates['L3']['thresholds'] or
                 measured['min_extent_m'] != gates['L3']['min_extent_m'] or
-                measured['comparison']['frames'] != gates['L3']['frames'] or
+                not _close_equal(measured['comparison']['frames'], gates['L3']['frames']) or
                 measured['comparison']['status'] != states['L3']):
             raise ValueError('Comparison changed; rerun verification')
         # Test the proposed decision in a disposable tree first. This also rejects

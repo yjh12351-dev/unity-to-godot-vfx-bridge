@@ -271,7 +271,7 @@ class UnityTests(unittest.TestCase):
             self.assertNotIn('-nographics', args[0])
             self.assertIn('Bridge.NativeCapture.Run', args[0])
             self.assertEqual(kwargs['timeout_s'], .25)
-            self.assertEqual(kwargs['env']['TEMP'], str(self.root / 'work'))
+            self.assertEqual(Path(kwargs['env']['TEMP']).resolve(), (self.root / 'work').resolve())
         self.assertFalse(self.out.exists())
         self.assertTrue((self.project / 'recipe.json').is_file())
 
