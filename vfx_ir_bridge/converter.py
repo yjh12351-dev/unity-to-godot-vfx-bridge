@@ -9,6 +9,7 @@ import re
 import shutil
 import stat
 import tempfile
+import time
 
 from adapters.unity_urp.unity_assets import safe_path
 from adapters.unity_urp.unity_yaml import parse_prefab, UnsupportedPrefab
@@ -127,16 +128,21 @@ def convert(prefab: Path, unity_root: Path, target: Path, *, name=None, urp_root
         raise ValueError('Expected a text prefab and its Assets directory')
     _reject_link(unity_root)
     _reject_link(prefab)
-    base = unity_root.resolve()
-    if not prefab.resolve().is_relative_to(base) or target.resolve().is_relative_to(base):
+    base = safe_path(unity_root)
+    prefab_clean = safe_path(prefab)
+    target_clean = safe_path(target)
+    if not prefab_clean.is_relative_to(base) or target_clean.is_relative_to(base):
         raise ValueError('The prefab must be under the given source root and the output outside it')
     if name is not None and not re.fullmatch('[A-Za-z][A-Za-z0-9_-]{0,95}', name):
         raise ValueError('Use a short ASCII effect ID')
-    if urp_root is not None and target.resolve().is_relative_to(Path(urp_root).resolve()):
+    if urp_root is not None and target_clean.is_relative_to(safe_path(urp_root)):
         raise ValueError('Choose an output outside the URP package')
     # Permit a sibling such as ../output without following junctions or symlinks.
-    clean = safe_path(os.path.abspath(target))
-    if clean != target.resolve():
+    clean = target_clean
+    # Windows Path.resolve() may canonicalize an otherwise safe temporary
+    # path to an 8.3 alias.  safe_path has already rejected links and unsafe
+    # components, so compare normalized absolute spellings here.
+    if os.path.normcase(str(clean)) != os.path.normcase(os.path.abspath(target)):
         raise ValueError('Ambiguous output path')
     target = clean
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -158,7 +164,14 @@ def convert(prefab: Path, unity_root: Path, target: Path, *, name=None, urp_root
             report = _emit(ir, bundle)
         if target.exists() or target.is_symlink():
             raise FileExistsError('Destination changed while converting')
-        bundle.rename(target)
+        for attempt in range(6):
+            try:
+                bundle.rename(target)
+                break
+            except PermissionError:
+                if attempt == 5:
+                    raise
+                time.sleep(0.05 * (attempt + 1))
     return report
 
 

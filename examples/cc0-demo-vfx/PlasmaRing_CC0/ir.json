@@ -1,0 +1,445 @@
+{
+  "camera": {
+    "ortho_height_m": 4,
+    "pixels": 512,
+    "position_m": [
+      0,
+      0,
+      6
+    ],
+    "target_m": [
+      0,
+      0,
+      0
+    ],
+    "up": [
+      0,
+      1,
+      0
+    ]
+  },
+  "id": "PlasmaRing_CC0",
+  "layers": [
+    {
+      "appearance": {
+        "color_keys": [
+          [
+            0.0,
+            0.6382832153523972,
+            0.9551045992337789,
+            1.0
+          ],
+          [
+            0.28000305180437934,
+            0.06372379528489175,
+            0.7105664902244221,
+            1.0
+          ],
+          [
+            0.7199969481956207,
+            0.01341174889765847,
+            0.19599417930148813,
+            0.9114075004063535
+          ],
+          [
+            1.0,
+            0.004896310081623859,
+            0.039681909478526005,
+            0.5225215539683921
+          ]
+        ],
+        "color_linear": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "material": {
+          "blend": "add",
+          "pattern": "unity",
+          "src_alpha": true,
+          "texture": "asset_661aacf01c2a298543ea0fbdf6ee6a617c1915c8f0cf6ab61707613515d49506",
+          "uv_offset": [
+            0.0,
+            0.0
+          ],
+          "uv_scale": [
+            1.0,
+            1.0
+          ]
+        },
+        "opacity": [
+          [
+            0.0,
+            0.85
+          ],
+          [
+            0.28000305180437934,
+            0.92
+          ],
+          [
+            0.7199969481956207,
+            0.52
+          ],
+          [
+            1.0,
+            0.0
+          ]
+        ],
+        "size": [
+          [
+            0.0,
+            0.34
+          ],
+          [
+            0.24,
+            0.82
+          ],
+          [
+            0.68,
+            1.18
+          ],
+          [
+            1.0,
+            1.38
+          ]
+        ],
+        "size_m": [
+          1.32,
+          1.32
+        ]
+      },
+      "emission": {
+        "acceleration_mps2": [
+          0,
+          -0.0,
+          0
+        ],
+        "bursts": [
+          {
+            "count": 4,
+            "time_s": 0.0
+          }
+        ],
+        "capacity": 32,
+        "count": 4,
+        "delay_s": 0.0,
+        "duration_s": 2.6,
+        "lifetime_s": 2.05,
+        "loop": false,
+        "play_on_awake": true,
+        "rate_per_s": 0.0,
+        "simulation_space": "local",
+        "span_s": 0.0,
+        "speed_mps": 0.04,
+        "start_s": 0.0
+      },
+      "id": "layer_0",
+      "initial_euler_deg": [
+        0,
+        0,
+        0.0
+      ],
+      "motion": {
+        "angular_rad_s": [
+          0,
+          0,
+          0.38
+        ],
+        "gravity_modifier": 0.0
+      },
+      "origin_m": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "renderer": {
+        "alignment": "view",
+        "depth_write": false,
+        "kind": "billboard",
+        "pivot": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "priority": 0,
+        "sort_bias_m": -0.0
+      },
+      "rotation_xyzw": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "shape": {
+        "align_to_direction": false,
+        "angle_deg": 0.0,
+        "arc_deg": 360.0,
+        "cycles_per_s": 1.0,
+        "forward_z": -1,
+        "kind": "circle",
+        "mode": "burst_spread",
+        "offset_m": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "radius_m": 0.06,
+        "radius_thickness": 1.0,
+        "rotation_deg": [
+          -0.0,
+          -0.0,
+          -0.0
+        ],
+        "spread": 0.0
+      },
+      "sub_emitters": []
+    },
+    {
+      "appearance": {
+        "color_keys": [
+          [
+            0.0,
+            0.9114075004063535,
+            0.9774019338064516,
+            1.0
+          ],
+          [
+            0.29999237048905164,
+            0.10653922395082352,
+            0.8275708303626798,
+            1.0
+          ],
+          [
+            0.7600061036087586,
+            0.017389102368488736,
+            0.27383841647314605,
+            0.9551045992337789
+          ],
+          [
+            1.0,
+            0.007194409291082934,
+            0.06372379528489175,
+            0.47699978456654196
+          ]
+        ],
+        "color_linear": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "material": {
+          "blend": "add",
+          "pattern": "unity",
+          "src_alpha": true,
+          "texture": "asset_db0ce3242911ed48ffbca63945b2158ceb21b839f802305d188733fe68258242",
+          "uv_offset": [
+            0.0,
+            0.0
+          ],
+          "uv_scale": [
+            1.0,
+            1.0
+          ]
+        },
+        "opacity": [
+          [
+            0.0,
+            0.92
+          ],
+          [
+            0.29999237048905164,
+            0.88
+          ],
+          [
+            0.7600061036087586,
+            0.46
+          ],
+          [
+            1.0,
+            0.0
+          ]
+        ],
+        "size": [
+          [
+            0.0,
+            0.62
+          ],
+          [
+            0.2,
+            1.05
+          ],
+          [
+            0.75,
+            0.92
+          ],
+          [
+            1.0,
+            0.36
+          ]
+        ],
+        "size_m": [
+          0.22,
+          0.22
+        ]
+      },
+      "emission": {
+        "acceleration_mps2": [
+          0,
+          -0.0,
+          0
+        ],
+        "bursts": [
+          {
+            "count": 16,
+            "time_s": 0.0
+          }
+        ],
+        "capacity": 32,
+        "count": 16,
+        "delay_s": 0.0,
+        "duration_s": 2.6,
+        "lifetime_s": 1.55,
+        "loop": false,
+        "play_on_awake": true,
+        "rate_per_s": 0.0,
+        "simulation_space": "local",
+        "span_s": 0.0,
+        "speed_mps": 0.92,
+        "start_s": 0.0
+      },
+      "id": "layer_1",
+      "initial_euler_deg": [
+        0,
+        0,
+        0.0
+      ],
+      "motion": {
+        "angular_rad_s": [
+          0,
+          0,
+          0.0
+        ],
+        "gravity_modifier": 0.0
+      },
+      "origin_m": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "renderer": {
+        "alignment": "view",
+        "depth_write": false,
+        "kind": "stretched",
+        "length_scale": 1.35,
+        "pivot": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "priority": 1,
+        "sort_bias_m": -0.0,
+        "velocity_scale_s": 0.32
+      },
+      "rotation_xyzw": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "shape": {
+        "align_to_direction": true,
+        "angle_deg": 0.0,
+        "arc_deg": 360.0,
+        "cycles_per_s": 1.0,
+        "forward_z": -1,
+        "kind": "circle",
+        "mode": "burst_spread",
+        "offset_m": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "radius_m": 0.26,
+        "radius_thickness": 1.0,
+        "rotation_deg": [
+          -0.0,
+          -0.0,
+          -0.0
+        ],
+        "spread": 0.0
+      },
+      "sub_emitters": []
+    }
+  ],
+  "resources": [
+    {
+      "encoding": "srgb",
+      "id": "asset_661aacf01c2a298543ea0fbdf6ee6a617c1915c8f0cf6ab61707613515d49506",
+      "kind": "texture",
+      "sha256": "661aacf01c2a298543ea0fbdf6ee6a617c1915c8f0cf6ab61707613515d49506",
+      "uri": "assets/661aacf01c2a298543ea0fbdf6ee6a617c1915c8f0cf6ab61707613515d49506.png"
+    },
+    {
+      "encoding": "srgb",
+      "id": "asset_db0ce3242911ed48ffbca63945b2158ceb21b839f802305d188733fe68258242",
+      "kind": "texture",
+      "sha256": "db0ce3242911ed48ffbca63945b2158ceb21b839f802305d188733fe68258242",
+      "uri": "assets/db0ce3242911ed48ffbca63945b2158ceb21b839f802305d188733fe68258242.png"
+    }
+  ],
+  "runtime_contracts": [],
+  "seed": 5237,
+  "source": {
+    "approximations": [
+      {
+        "detail": "Unlit shader mapped by main texture, vertex tint and blend properties only",
+        "layer": "layer_0"
+      },
+      {
+        "detail": "Gradient keys assume sRGB colors and linear-light interpolation",
+        "layer": "layer_0"
+      },
+      {
+        "detail": "Unlit shader mapped by main texture, vertex tint and blend properties only",
+        "layer": "layer_1"
+      },
+      {
+        "detail": "Gradient keys assume sRGB colors and linear-light interpolation",
+        "layer": "layer_1"
+      }
+    ],
+    "mapped_modules": {
+      "layer_0": [
+        "ColorModule",
+        "EmissionModule",
+        "InitialModule",
+        "RotationModule",
+        "ShapeModule",
+        "SizeModule"
+      ],
+      "layer_1": [
+        "ColorModule",
+        "EmissionModule",
+        "InitialModule",
+        "RotationModule",
+        "ShapeModule",
+        "SizeModule"
+      ]
+    },
+    "prefab_sha256": "4b6874221e6d463a8f94c6c64355341b76a381a52bdb28c27c88c6136a74bdbd",
+    "profile": "unity_shuriken"
+  },
+  "space": "RH_Y_UP_METRES_LINEAR",
+  "version": 1,
+  "window_s": 5.1
+}

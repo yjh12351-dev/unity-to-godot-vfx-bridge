@@ -10,7 +10,7 @@
     }
   },
   "case": "FlameCone_CC0",
-  "evidence_digest": "896fdfee9851943da538cb22ad26693c947cab9d38bf69a49e2ce1c043d613b6",
+  "evidence_digest": "a676bc6b8104a17709b1aa78c33890e2c9da54a1fe6c6b31101cd0b9ff1424fa",
   "gates": {
     "L1": {
       "birth_digest": "191773d27f3312a6ad54bb39c17d5159116b673e747616e22859e581af9022de",
@@ -3244,10 +3244,10 @@
         "unity": 3
       },
       "sanitization": {
-        "files_scanned": 334,
+        "files_scanned": 484,
         "findings": {},
         "hits": 0,
-        "images": 96,
+        "images": 148,
         "private_rules": false,
         "status": "pass"
       },

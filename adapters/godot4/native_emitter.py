@@ -10,6 +10,7 @@ import re
 import numpy as np
 
 from core.transforms import curve, euler_zxy, motion_at, quat_matrix
+from vfx_ir_bridge.uberfx import is_uberfxsg, normalize_uberfx_material
 
 HERE = Path(__file__).parent
 ZERO = (0, 0, 0)
@@ -254,9 +255,118 @@ def _process(scene, layer, rotation, local, link, note):
     return scene.sub('ParticleProcessMaterial', **p)
 
 
+def _draw_uberfx(scene, layer, note):
+    a, r = layer['appearance'], layer['renderer']
+    mat = normalize_uberfx_material(a['material'])
+    width, height = a['size_m']
+    is_mesh = r['kind'] == 'mesh'
+    if not is_mesh:
+        mesh = scene.sub('QuadMesh', size=_v([width, height]))
+    elif 'mesh' in r:
+        from .mesh_asset import export_mesh
+        asset = scene.assets[r['mesh']]
+        uri = 'assets/' + asset['id'] + '.obj'
+        if (asset.get('sha256') and asset['uri'] == 'assets/' + asset['sha256'] + '.obj'):
+            uri = asset['uri']
+        elif uri not in scene.external:
+            source, dest = scene.bundle / asset['uri'], scene.bundle / uri
+            if not source.resolve().is_relative_to(scene.bundle.resolve()) or not dest.resolve().is_relative_to(scene.bundle.resolve()):
+                raise ValueError('Unsafe mesh path')
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            export_mesh(source, dest)
+        mesh = scene.ext('Mesh', uri)
+    else:
+        kind = r['builtin_mesh']
+        mesh = scene.sub({'cube': 'BoxMesh', 'sphere': 'SphereMesh', 'capsule': 'CapsuleMesh',
+                          'cylinder': 'CylinderMesh', 'plane': 'PlaneMesh', 'quad': 'QuadMesh'}[kind])
+
+    blend = mat['blend']
+    depth = 'depth_draw_always' if r['depth_write'] else 'depth_draw_never'
+    shader = (HERE / 'vfx_uberfxsg.gdshader').read_text('utf8')
+    shader = shader.replace('blend_mix', BLEND[blend]).replace('depth_draw_never', depth)
+    align = 'local' if is_mesh else r.get('alignment', 'view')
+    if not is_mesh and (r['kind'] == 'stretched' or layer['shape']['align_to_direction']):
+        align = 'velocity'
+    params_raw = mat.get('parameters') if isinstance(mat.get('parameters'), dict) else {}
+
+    def number(name, default=0.0):
+        value = params_raw.get(name, default)
+        return float(value[0] if isinstance(value, (list, tuple)) and value else value)
+
+    def vector(name, default):
+        value = params_raw.get(name, default)
+        if not isinstance(value, (list, tuple)) or len(value) < 2:
+            return _v(default)
+        return _v(value[:2])
+
+    fade = params_raw.get('dissolve_fade_range', (0.0, 1.0))
+    if not isinstance(fade, (list, tuple)) or len(fade) < 2:
+        fade = (0.0, 1.0)
+    params = dict(
+        alignment=ALIGN[align],
+        lifetime=layer['emission']['lifetime_s'],
+        mesh_size=_v([width, height, width] if is_mesh else [1, 1, 1]),
+        pivot=_v(r['pivot'] if is_mesh else np.array(r['pivot']) * [width, height, 1]),
+        main_uv_tile=vector('main_uv_tile', (1.0, 1.0)),
+        main_uv_offset=vector('main_uv_offset', (0.0, 0.0)),
+        scroll_speed=vector('scroll_speed', (0.0, 0.0)),
+        detail_uv_tile=vector('detail_uv_tile', (1.0, 1.0)),
+        detail_uv_offset=vector('detail_uv_offset', (0.0, 0.0)),
+        detail_scroll_speed=vector('detail_scroll_speed', (0.0, 0.0)),
+        alpha_override_uv_tile=vector('alpha_override_uv_tile', (1.0, 1.0)),
+        alpha_override_uv_offset=vector('alpha_override_uv_offset', (0.0, 0.0)),
+        alpha_override_scroll_speed=vector('alpha_override_scroll_speed', (0.0, 0.0)),
+        dissolve_amount=number('dissolve_amount', float(mat.get('dissolve', 0.0))),
+        dissolve_softness=number('dissolve_softness', 0.08),
+        dissolve_fade_start=float(fade[0]),
+        dissolve_fade_end=float(fade[1]),
+        dissolve_dynamic=number('dissolve_dynamic', 0.0),
+        custom_data_dissolve=number('custom_data_dissolve', 0.0),
+        dissolve_channel=number('dissolve_channel', 0.0),
+        alpha_override_channel=number('alpha_override_channel', 3.0),
+        alpha_override_enabled=number('alpha_override_enabled', 1.0 if mat.get('alpha_override') else 0.0),
+        detail_noise_enabled=number('detail_noise_enabled', 1.0 if mat.get('detail_noise') else 0.0),
+        distortion_strength=number('distortion_strength', 0.0),
+        distortion_chromatic=number('distortion_chromatic', 0.22),
+        straight_white_alpha=1.0 if mat.get('straight_white_alpha') else number('straight_white_alpha', 0.0),
+        billboard_radial_feather=number('billboard_radial_feather', 0.0),
+        src_alpha=1.0 if mat.get('src_alpha', True) else 0.0,
+        texture_premultiplied=1.0 if mat.get('texture_premultiplied', False) else 0.0,
+        material_premultiplied_output=1.0 if blend == 'premultiplied' else 0.0,
+        multiply_output=1.0 if blend == 'multiply' else 0.0,
+        atlas=_v(mat.get('atlas', [1, 1])),
+        flipbook_enabled=1.0 if 'flipbook' in mat else 0.0,
+    )
+    if 'flipbook' in mat:
+        params.update(cycles=mat['flipbook']['cycles'], start_frame=mat['flipbook']['start'])
+    if 'uv_scroll' in mat and not any(params_raw.get('scroll_speed') or (0.0, 0.0)):
+        params['scroll_speed'] = _v(mat['uv_scroll'])
+    if 'texture' not in mat:
+        raise ValueError(f'{layer["id"]}: UberFXSG material has no main texture')
+    main = scene.assets[mat['texture']]
+    params['main_texture'] = scene.ext('Texture2D', main['uri'])
+    encoding = main['encoding']
+    for slot, uniform in (('detail_noise', 'detail_noise'), ('alpha_override', 'alpha_override_texture'), ('flow', 'flow_texture')):
+        asset_id = mat.get(slot, mat['texture'])
+        asset = scene.assets[asset_id]
+        params[uniform] = scene.ext('Texture2D', asset['uri'])
+    filename = f'vfx_uberfxsg_{blend}_{int(r["depth_write"])}_{encoding}.gdshader'
+    raw_priority = mat.get('render_priority', r['priority'])
+    priority = min(127, max(-128, int(raw_priority)))
+    if priority != raw_priority:
+        note('Render priority clamped to Godot range')
+    if number('distortion_strength', 0.0) <= 1e-4:
+        params['distortion_strength'] = 0.0
+    material = scene.sub('ShaderMaterial', render_priority=priority, shader=scene.ext('Shader', filename, shader),
+                         **{'shader_parameter/' + k: v for k, v in params.items()})
+    return mesh, material
+
+
 def _draw(scene, layer, note):
     a, r = layer['appearance'], layer['renderer']
     mat = a['material']
+    if is_uberfxsg(mat):
+        return _draw_uberfx(scene, layer, note)
     width, height = a['size_m']
     is_mesh = r['kind'] == 'mesh'
     if not is_mesh:

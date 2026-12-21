@@ -1,4 +1,4 @@
-"""Offline Force Text and timing checks for the two CC0 projects. No GPU claims."""
+"""Offline Force Text and timing checks for the four CC0 Shuriken projects. No GPU claims."""
 from pathlib import Path
 import re
 import sys
@@ -81,14 +81,16 @@ class ShurikenExamples(unittest.TestCase):
                 for mat in prefab.parent.glob('*.mat'):
                     props = documents(mat)[0]['Material']['m_SavedProperties']
                     floats = {k: v for row in props['m_Floats'] for k, v in row.items()}
-                    self.assertEqual(floats, dict(_SrcBlend=5, _DstBlend=1 if mat.stem == 'SparkMaterial' else 10, _ZWrite=0))
-                with Image.open(prefab.parent / 'spark_flipbook.png') as image:
-                    self.assertEqual(image.mode, 'RGBA')
-                    self.assertEqual(image.size, (128, 32))
-                    frames = [image.getchannel('A').crop((x, 0, x+32, 32)) for x in range(0, 128, 32)]
-                    self.assertEqual(len({frame.tobytes() for frame in frames}), 4)
-                    for frame in frames:
-                        self.assertEqual(frame.getextrema(), (0, 255))
+                    expected_dst = 10 if mat.stem == 'SmokeMaterial' else 1
+                    self.assertEqual((floats['_SrcBlend'], floats['_DstBlend'], floats['_ZWrite']), (5, expected_dst, 0))
+                if (prefab.parent / 'spark_flipbook.png').is_file():
+                    with Image.open(prefab.parent / 'spark_flipbook.png') as image:
+                        self.assertEqual(image.mode, 'RGBA')
+                        self.assertEqual(image.size, (128, 32))
+                        frames = [image.getchannel('A').crop((x, 0, x+32, 32)) for x in range(0, 128, 32)]
+                        self.assertEqual(len({frame.tobytes() for frame in frames}), 4)
+                        for frame in frames:
+                            self.assertEqual(frame.getextrema(), (0, 255))
 
     def test_staged_validation_and_sample_windows(self):
         for name in NATIVE_CASES:
@@ -112,7 +114,7 @@ class ShurikenExamples(unittest.TestCase):
                     self.assertEqual((main['count'], extra['count']), (16, 16))
                     self.assertEqual((main['lifetime_s'], extra['lifetime_s']), (2.28, .95))
                     starts = [0, 0]
-                else:
+                elif name == 'SparkFlipbook_CC0':
                     event, = first['sub_emitters']
                     self.assertEqual((event['layer'], event['event'], event['count']), (second['id'], 'death', 1))
                     self.assertEqual(second['parent'], first['id'])
@@ -123,6 +125,26 @@ class ShurikenExamples(unittest.TestCase):
                     self.assertLess(main['lifetime_s'], 1.6)
                     self.assertLess(1.6 - main['lifetime_s'], extra['lifetime_s'])
                     starts = [0, main['lifetime_s']]
+                elif name == 'PlasmaRing_CC0':
+                    self.assertFalse(first['sub_emitters'])
+                    self.assertNotIn('parent', second)
+                    self.assertTrue(extra['play_on_awake'])
+                    self.assertEqual(first['shape']['kind'], 'circle')
+                    self.assertEqual(second['shape']['mode'], 'burst_spread')
+                    self.assertEqual(second['renderer']['kind'], 'stretched')
+                    starts = [0, 0]
+                elif name == 'ArcaneDissolve_CC0':
+                    self.assertFalse(first['sub_emitters'])
+                    self.assertNotIn('parent', second)
+                    self.assertTrue(extra['play_on_awake'])
+                    mat0 = first['appearance']['material']
+                    self.assertEqual(mat0['pattern'], 'uberfxsg')
+                    self.assertTrue({'texture', 'detail_noise', 'alpha_override', 'flow'} <= set(mat0))
+                    self.assertEqual(mat0['parameters']['custom_data_dissolve'], 1.0)
+                    self.assertEqual(mat0['parameters']['distortion_enabled'], 1.0)
+                    starts = [0, 0]
+                else:
+                    self.fail(f'Unexpected native case: {name}')
                 visible = set()
                 for start, layer in zip(starts, ir['layers']):
                     emission, app = layer['emission'], layer['appearance']
@@ -132,7 +154,7 @@ class ShurikenExamples(unittest.TestCase):
                     self.assertEqual(app['opacity'][-1], [1, 0])
                     self.assertNotEqual(app['color_keys'][0][1:], app['color_keys'][-1][1:])
                     mat = app['material']
-                    if mat['blend'] == 'add':
+                    if name in ('SmokeBurst_CC0', 'SparkFlipbook_CC0') and mat['blend'] == 'add':
                         self.assertTrue(mat['src_alpha'])
                         self.assertEqual(mat['atlas'], [4, 1])
                         self.assertEqual(mat['flipbook']['frame'], [[0, 0], [1, 1]])

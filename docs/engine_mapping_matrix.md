@@ -15,8 +15,9 @@
 |粒子渲染网格|内置几何体或外部 OBJ、单内嵌缓冲的静态 GLB；输出仅含几何的 OBJ|不复制模型内嵌素材，不还原源模型导入选项；不等于网格表面发射。|
 |PNG、JPEG、TGA|PNG/JPEG 保留字节，TGA 转 PNG；按成品 SHA-256 命名|不支持未解析的子资源。原图可能保留元数据。|
 |受支持的 Unlit 材质、整图网格序列帧|`ShaderMaterial`、主贴图、UV 变换、滚动、切片和有限溶解|按保存的属性近似；`--urp-root` 可指定本机 URP 14 包供 GUID 识别，不能编译任意源 Shader。|
+|匹配 `UberFXSG` 属性契约的 `.shadergraph` + 可选 `CustomDataModule`|独立重写的 `vfx_uberfxsg_*.gdshader`、4 贴图槽（`main_texture` / `detail_noise` / `alpha_override` / `flow`）、双滚动、动态溶解与流场扭曲|仅按公开属性名映射，不含第三方 ShaderGraph 源码或贴图；未知 `.shadergraph`、额外未声明贴图槽及非 `UberFXSG` 的 `CustomDataModule` 仍明确阻塞。|
 |Birth / Death|相对 `NodePath`、原生开始或结束事件|每父层最多一个出边，每子层一个拥有者，每次事件最多 32 个粒子。冷启动和相邻帧时差需实测；概率、接触和共享子层不直接生成。|
-|VFX Graph、脚本、复杂材质、碰撞、触发、外部力场、未绑定网格|报告必要的宿主或翻译工作|无独立 ParticleSystem 时可仅生成阻塞报告。不会用通用面片代替缺口。|
+|VFX Graph、脚本、未知 ShaderGraph / 复杂材质、碰撞、触发、外部力场、未绑定网格|报告必要的宿主或翻译工作|无独立 ParticleSystem 时可仅生成阻塞报告。不会用通用面片代替缺口。|
 
 ## 核心库与诊断约定
 

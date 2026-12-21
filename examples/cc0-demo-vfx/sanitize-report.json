@@ -1,7 +1,7 @@
 {
   "status": "pass",
-  "files_scanned": 335,
-  "images": 96,
+  "files_scanned": 483,
+  "images": 148,
   "private_rules": false,
   "hits": 0,
   "findings": {}

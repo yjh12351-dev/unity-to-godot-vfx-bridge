@@ -10,7 +10,7 @@
     }
   },
   "case": "SparkFlipbook_CC0",
-  "evidence_digest": "cb3b774cc52cd900a190d123842368cf9277e10948ce18887c5212f0cee1616d",
+  "evidence_digest": "87ea64ec64d594b09b8c42a2add1568ee8a67efa1969f39f960641e9b29f094a",
   "gates": {
     "L1": {
       "approximations": 7,
@@ -512,10 +512,10 @@
         "unity": 3
       },
       "sanitization": {
-        "files_scanned": 334,
+        "files_scanned": 484,
         "findings": {},
         "hits": 0,
-        "images": 96,
+        "images": 148,
         "private_rules": false,
         "status": "pass"
       },

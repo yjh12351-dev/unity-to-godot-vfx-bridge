@@ -10,7 +10,7 @@
     }
   },
   "case": "MagicRing_CC0",
-  "evidence_digest": "d2b4776e5c38099e2244c92197e041837f11bfbc09c4995fffe102a28f5c81df",
+  "evidence_digest": "c9e2ea47ae8e614fba11aa2d175f792b942d409b61ce540518886a3a8c67b91e",
   "gates": {
     "L1": {
       "birth_digest": "78e0dea95102fc1dc6e55b2c80e68713fab7fe1ae273d42de5eac53da4d94fc2",
@@ -3281,10 +3281,10 @@
         "unity": 3
       },
       "sanitization": {
-        "files_scanned": 334,
+        "files_scanned": 484,
         "findings": {},
         "hits": 0,
-        "images": 96,
+        "images": 148,
         "private_rules": false,
         "status": "pass"
       },

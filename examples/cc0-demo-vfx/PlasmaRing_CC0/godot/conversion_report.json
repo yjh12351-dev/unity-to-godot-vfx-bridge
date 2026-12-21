@@ -1,0 +1,130 @@
+{
+  "approximations": [
+    {
+      "detail": "Unlit shader mapped by main texture, vertex tint and blend properties only",
+      "layer": "layer_0"
+    },
+    {
+      "detail": "Gradient keys assume sRGB colors and linear-light interpolation",
+      "layer": "layer_0"
+    },
+    {
+      "detail": "Unlit shader mapped by main texture, vertex tint and blend properties only",
+      "layer": "layer_1"
+    },
+    {
+      "detail": "Gradient keys assume sRGB colors and linear-light interpolation",
+      "layer": "layer_1"
+    },
+    {
+      "detail": "circle samples 256 directed spawn points with native random selection",
+      "layer": "layer_0"
+    },
+    {
+      "detail": "Phase, spacing and traversal speed use random native spawn order",
+      "layer": "layer_0"
+    },
+    {
+      "detail": "circle samples 256 directed spawn points with native random selection",
+      "layer": "layer_1"
+    },
+    {
+      "detail": "Phase, spacing and traversal speed use random native spawn order",
+      "layer": "layer_1"
+    },
+    {
+      "detail": "Direction alignment follows current velocity on local Y",
+      "layer": "layer_1"
+    },
+    {
+      "detail": "Velocity stretch uses a bounded speed ramp multiplied by current size",
+      "layer": "layer_1"
+    }
+  ],
+  "assets": [
+    {
+      "encoding": "srgb",
+      "id": "asset_661aacf01c2a298543ea0fbdf6ee6a617c1915c8f0cf6ab61707613515d49506",
+      "kind": "texture",
+      "sha256": "661aacf01c2a298543ea0fbdf6ee6a617c1915c8f0cf6ab61707613515d49506",
+      "uri": "assets/661aacf01c2a298543ea0fbdf6ee6a617c1915c8f0cf6ab61707613515d49506.png"
+    },
+    {
+      "encoding": "srgb",
+      "id": "asset_db0ce3242911ed48ffbca63945b2158ceb21b839f802305d188733fe68258242",
+      "kind": "texture",
+      "sha256": "db0ce3242911ed48ffbca63945b2158ceb21b839f802305d188733fe68258242",
+      "uri": "assets/db0ce3242911ed48ffbca63945b2158ceb21b839f802305d188733fe68258242.png"
+    }
+  ],
+  "direction": "unity_shuriken_to_godot4",
+  "effect": "PlasmaRing_CC0",
+  "files_sha256": {
+    "assets/661aacf01c2a298543ea0fbdf6ee6a617c1915c8f0cf6ab61707613515d49506.png": "661aacf01c2a298543ea0fbdf6ee6a617c1915c8f0cf6ab61707613515d49506",
+    "assets/db0ce3242911ed48ffbca63945b2158ceb21b839f802305d188733fe68258242.png": "db0ce3242911ed48ffbca63945b2158ceb21b839f802305d188733fe68258242",
+    "effect.tscn": "83ff6c206dc3ea4b7fafdac8918834e91ef4c6bcd3b1c55e3d0ce727061ac03c",
+    "ir.json": "d86d3df1cb8beceb78cc7e144d28d01c21f6977222823bcd0e3ccb4ee61aa77c",
+    "vfx_add_0_srgb.gdshader": "b8f90f638c038cfae2901d62d32b2f152b9cfc99ee12fe79c81c9dcab01ec45c"
+  },
+  "format": 1,
+  "ir_digest": "70830cfbe329c157b479d58ad2bf32df20db43b6e257a6bf0242196505986b3d",
+  "mapped_modules": {
+    "layer_0": [
+      "ColorModule",
+      "EmissionModule",
+      "InitialModule",
+      "RotationModule",
+      "ShapeModule",
+      "SizeModule"
+    ],
+    "layer_1": [
+      "ColorModule",
+      "EmissionModule",
+      "InitialModule",
+      "RotationModule",
+      "ShapeModule",
+      "SizeModule"
+    ]
+  },
+  "native_properties": {
+    "layer_0": [
+      "GPUParticles3D",
+      "ParticleProcessMaterial",
+      "GradientTexture1D",
+      "CurveTexture",
+      "ShaderMaterial",
+      "circle",
+      "billboard",
+      "add",
+      "transform",
+      "texture",
+      "angular_rad_s",
+      "gravity_modifier",
+      "QuadMesh"
+    ],
+    "layer_1": [
+      "GPUParticles3D",
+      "ParticleProcessMaterial",
+      "GradientTexture1D",
+      "CurveTexture",
+      "ShaderMaterial",
+      "circle",
+      "stretched",
+      "add",
+      "transform",
+      "texture",
+      "angular_rad_s",
+      "gravity_modifier",
+      "QuadMesh"
+    ]
+  },
+  "nodes": {
+    "layer_0": "layer_0",
+    "layer_1": "layer_1"
+  },
+  "prefab_sha256": "4b6874221e6d463a8f94c6c64355341b76a381a52bdb28c27c88c6136a74bdbd",
+  "runtime_contracts": [],
+  "scene": "effect.tscn",
+  "scope": "Conversion only. No native comparison, rights clearance or visual approval.",
+  "status": "converted"
+}

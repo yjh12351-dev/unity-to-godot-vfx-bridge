@@ -12,6 +12,10 @@ from PIL import Image
 import yaml
 
 from core.transforms import srgb_to_linear
+from vfx_ir_bridge.uberfx import (
+    map_uberfx_properties,
+    texture_slots_from_saved_properties,
+)
 
 HEADER = re.compile(r'^--- !u!\d+ &(-?\d+)(?: stripped)?[ \t]*\r?$', re.M)
 GUID = re.compile(r'^guid:[ \t]*[\'"]?([a-f0-9]{32})[\'"]?\s*$', re.M | re.I)
@@ -284,7 +288,7 @@ class Assets:
         else:
             loss('Unresolved or unsupported renderer mesh', 'target_mesh')
 
-    def texture(self, profile, ref, loss):
+    def texture(self, profile, ref, loss, slot='texture'):
         path = self.resolve(ref)
         if not path or file_id(ref) != 2800000:
             loss('Unresolved main texture or unsupported subasset', 'external_resource')
@@ -296,7 +300,7 @@ class Assets:
             return
         meta = path.with_name(path.name + '.meta').read_text('utf-8-sig')
         linear = re.search(r'^\s*sRGBTexture:\s*0\s*$', meta, re.M)
-        profile['texture'] = self._store('texture', data, ext, 'linear' if linear else 'srgb')
+        profile[slot] = self._store('texture', data, ext, 'linear' if linear else 'srgb')
         if re.search(r'^\s*(?:convertToNormalMap: 1|alphaUsage: [02]|textureShape: [2-9])\s*$', meta, re.M):
             loss('Texture importer requires channel or dimension conversion', 'external_resource')
 
@@ -322,47 +326,86 @@ class Assets:
         if file_id(mat.get('m_Parent')):
             loss('Inherited material properties require variant resolution', 'external_resource')
         summary, nums, colors, maps = _material(mat)
-        profile = dict(pattern='unity', blend=summary['blend'])
+        shader = mat.get('m_Shader')
+        source = self.resolve(shader) if shader else None
+        uberfx = bool(source and source.suffix.lower() == '.shadergraph'
+                     and source.stem.casefold() == 'uberfxsg')
+        profile = dict(pattern='uberfxsg' if uberfx else 'unity', blend=summary['blend'])
+        if uberfx:
+            profile['shader_name'] = 'UberFXSG'
         if not summary['known_blend']:
             loss('Unresolved blend factors require the source shader', 'external_resource')
-        shader = mat.get('m_Shader')
         if reference_kind(shader) in ('builtin_extra', 'builtin_default') and 10000 <= file_id(shader) < 11000:
             loss('Built-in shader reduced to saved unlit particle properties')
+        elif (file_id(shader) == 4800000 and str(shader.get('guid', '')).lower() in self.urp_guids):
+            loss('URP unlit package shader approximated by saved properties and vertex tint')
+        elif uberfx:
+            # UberFXSG is translated by the Bridge template below.  The source
+            # graph is inspected only for its stable property names.
+            pass
+        elif source and source.suffix.lower() == '.shadergraph':
+            loss('ShaderGraph requires graph translation', 'external_resource')
+        elif source and source.suffix.lower() == '.shader' and file_id(shader) == 4800000 and _particle_shader(source):
+            loss('Unlit shader mapped by main texture, vertex tint and blend properties only')
         else:
-            source = self.resolve(shader)
-            if (file_id(shader) == 4800000 and str(shader.get('guid', '')).lower() in self.urp_guids):
-                loss('URP unlit package shader approximated by saved properties and vertex tint')
-            elif source and source.suffix.lower() == '.shadergraph':
-                loss('ShaderGraph requires graph translation', 'external_resource')
-            elif source and source.suffix.lower() == '.shader' and file_id(shader) == 4800000 and _particle_shader(source):
-                loss('Unlit shader mapped by main texture, vertex tint and blend properties only')
-            else:
-                loss('Unresolved or custom shader requires translation', 'external_resource')
+            loss('Unresolved or custom shader requires translation', 'external_resource')
         if summary['blend'] == 'add':
             profile['src_alpha'] = nums.get('_SrcBlend', 5) == 5
         if '_TexturePremultiplied' in nums:
             profile['texture_premultiplied'] = bool(nums['_TexturePremultiplied'])
-        for key in ('_BaseMap', '_MainTex', '_BaseTex'):
-            if key in maps:
-                env = maps[key]
-                self.texture(profile, env['m_Texture'], loss)
-                profile['uv_scale'] = [float(env.get('m_Scale', {}).get(k, 1)) for k in 'xy']
-                profile['uv_offset'] = [float(env.get('m_Offset', {}).get(k, 0)) for k in 'xy']
-                if any(row['m_Texture'] != env['m_Texture'] or name not in ('_BaseMap', '_MainTex', '_BaseTex')
+
+        slot_envs = texture_slots_from_saved_properties(maps)
+        main_env = slot_envs.get('texture')
+        if main_env:
+            self.texture(profile, main_env['m_Texture'], loss, 'texture')
+            profile['uv_scale'] = [float(main_env.get('m_Scale', {}).get(k, 1)) for k in 'xy']
+            profile['uv_offset'] = [float(main_env.get('m_Offset', {}).get(k, 0)) for k in 'xy']
+        elif maps:
+            loss('No recognized main texture slot', 'external_resource')
+
+        if uberfx:
+            for slot in ('detail_noise', 'alpha_override', 'flow'):
+                env = slot_envs.get(slot)
+                if env:
+                    self.texture(profile, env['m_Texture'], loss, slot)
+            allowed = {alias.casefold() for aliases in (
+                ('_MainTex', '_BaseMap', '_BaseColorMap', '_BaseTex'),
+                ('_DetailNoise', '_Noise', '_DissolveNoise', '_TextureNoise'),
+                ('_AlphaOverride', '_Mask', '_AlphaTexture'),
+                ('_Flow', '_DistortionTexture'),
+            ) for alias in aliases}
+            if any(name.casefold() not in allowed for name in maps):
+                loss('Additional shader texture inputs require translation', 'external_resource')
+            source_properties = {**nums, **colors}
+            mapped = map_uberfx_properties(source_properties)
+            profile['parameters'] = {k: list(v) if isinstance(v, tuple) else v for k, v in mapped.items()}
+            params = profile['parameters']
+            profile['uv_scale'] = list(params.get('main_uv_tile', profile['uv_scale'] if 'uv_scale' in profile else (1, 1)))
+            profile['uv_offset'] = list(params.get('main_uv_offset', profile['uv_offset'] if 'uv_offset' in profile else (0, 0)))
+            scroll_speed = params.get('scroll_speed')
+            if scroll_speed and tuple(scroll_speed) != (0.0, 0.0):
+                profile['uv_scroll'] = list(scroll_speed)
+            profile['dissolve'] = float(params.get('dissolve_amount', 0.0))
+            profile['straight_white_alpha'] = bool(float(params.get('straight_white_alpha', 0.0)) > 0.5)
+            for key in ('render_priority', '_RenderPriority', '_MaterialRenderPriority'):
+                if key in nums:
+                    profile['render_priority'] = int(round(float(nums[key])))
+                    break
+        else:
+            # Preserve the narrow legacy importer behavior for ordinary shaders.
+            if main_env:
+                if any(row['m_Texture'] != main_env['m_Texture'] or name not in ('_BaseMap', '_MainTex', '_BaseTex')
                        for name, row in maps.items()):
                     loss('Additional shader texture inputs require translation', 'external_resource')
-                break
-        else:
-            if maps:
-                loss('No recognized main texture slot', 'external_resource')
+
         if '_UVScroll' in colors:
             scroll = colors['_UVScroll']
             profile['uv_scroll'] = [float(scroll.get(k, 0)) for k in ('xy' if 'x' in scroll else 'rg')]
         elif '_ScrollX' in nums or '_ScrollY' in nums:
             profile['uv_scroll'] = [float(nums.get('_Scroll' + k, 0)) for k in 'XY']
-        if '_Dissolve' in nums:
+        if '_Dissolve' in nums and 'dissolve' not in profile:
             profile['dissolve'] = float(nums['_Dissolve'])
-        if any(nums.get(k) for k in ('_DistortionEnabled', '_SoftParticlesEnabled', '_CameraFadingEnabled',
+        if any(nums.get(k) for k in ('_SoftParticlesEnabled', '_CameraFadingEnabled',
                                      '_AlphaClip', '_FlipbookBlending', '_ColorMode')):
             loss('Material requires additional shader features', 'unsupported_module')
         return summary, profile

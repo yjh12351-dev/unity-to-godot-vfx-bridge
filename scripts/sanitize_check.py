@@ -19,25 +19,28 @@ SAMPLES = 'examples/cc0-demo-vfx/'
 MANIFEST = SAMPLES + 'provenance.json'
 # These reports depend on the scan or contain mutable decisions. Scan their contents,
 # but exclude them from the inventory hash. The case report is bound separately.
-DEMOS = ('FlameCone_CC0', 'MagicRing_CC0', 'SmokeBurst_CC0', 'SparkFlipbook_CC0')
+DEMOS = ('FlameCone_CC0', 'MagicRing_CC0', 'SmokeBurst_CC0', 'SparkFlipbook_CC0',
+         'PlasmaRing_CC0', 'ArcaneDissolve_CC0')
 DECISION_FILES = {SAMPLES + name for name in ('sanitize-report.json', 'review-index.json',
                   *(effect + '/evidence/report.json' for effect in DEMOS))}
 DEMO = SAMPLES + '(?:' + '|'.join(DEMOS) + ')/'
-NATIVE = SAMPLES + r'(?:SmokeBurst_CC0|SparkFlipbook_CC0)/'
-IMAGE = re.compile(NATIVE + r'(?:godot/assets/[0-9a-f]{64}|unity/Assets/Bridge/(?:smoke|spark_flipbook))\.png|'
+NATIVE = SAMPLES + r'(?:SmokeBurst_CC0|SparkFlipbook_CC0|PlasmaRing_CC0|ArcaneDissolve_CC0)/'
+IMAGE = re.compile(NATIVE + r'(?:godot/assets/[0-9a-f]{64}|unity/Assets/Bridge/(?:smoke|spark_flipbook|pulse_ring|streak_bolt|arcane_orb|noise_tile|radial_mask|swirl_flow))\.png|'
                    + DEMO + r'(?:godot/texture|preview/(?:godot-strip|godot/(?:100|300|600|1000|1600|2800|5000))|'
                    r'evidence/(?:comparison|godot-strip|'
                    r'(?:godot|unity)/(?:100|300|600|1000|1600|2800|5000)))\.png')
 ASSET = re.compile(
-    r'adapters/godot4/(?:slot_probe|vfx_uber)\.gdshader|' + NATIVE +
-    r'(?:godot/(?:preview\.tscn|slot_probe\.gdshader|vfx_(?:add|alpha)_[01]_srgb\.gdshader)|'
-    r'unity/Assets/Bridge/(?:(?:SmokeMaterial\.mat|SparkMaterial\.mat|ParticlesUnlit\.shader)(?:\.meta)?|'
-    r'(?:smoke|spark_flipbook)\.png\.meta|Editor/Native(?:Capture|CaseCapture|LayerProbe|ProbePolicy|SetupURP|ShurikenCapture)\.cs\.meta))|' +
+    r'adapters/godot4/(?:slot_probe|vfx_uber|vfx_uberfxsg)\.gdshader|' + NATIVE +
+    r'(?:godot/(?:preview\.tscn|slot_probe\.gdshader|vfx_(?:uberfxsg_)?(?:add|alpha)_[01]_srgb\.gdshader)|'
+    r'unity/Assets/Bridge/(?:(?:SmokeMaterial\.mat|SparkMaterial\.mat|PulseMaterial\.mat|StreakMaterial\.mat|'
+    r'ArcaneDissolveMaterial\.mat|ArcaneMoteMaterial\.mat|ParticlesUnlit\.shader|UberFXSG\.shadergraph)(?:\.meta)?|'
+    r'(?:smoke|spark_flipbook|pulse_ring|streak_bolt|arcane_orb|noise_tile|radial_mask|swirl_flow)\.png\.meta|'
+    r'Editor/Native(?:Capture|CaseCapture|LayerProbe|ProbePolicy|SetupURP|ShurikenCapture)\.cs\.meta))|' +
     r'adapters/(?:unity_urp/Light\.shader|godot4/(?:light\.gdshader|particle_process\.tres|particle_state\.gdshader))|' + DEMO +
     r'(?:godot/(?:light\.gdshader|effect\.tscn|particle_process\.tres|particle_state\.gdshader)|unity/(?:ProjectSettings/ProjectSettings\.asset|'
     r'Assets/Bridge/(?:Effect\.prefab|Light\.shader|(?:Effect\.prefab|Light\.shader|'
     r'NativePlayback\.cs|particles\.json)\.meta)))')
-TEXT = set('py md rst txt json toml yaml yml ini cfg cs gd gdshader shader godot tscn tres '
+TEXT = set('py md rst txt json toml yaml yml ini cfg cs gd gdshader shader shadergraph godot tscn tres '
            'meta mat prefab asset asmdef sh ps1 bat cmd csv tsv xml html css js lock'.split())
 NAMES = {'license', 'notice', 'makefile', '.gitignore', '.gitattributes', '.editorconfig'}
 ABSOLUTE = re.compile(r'(?i)(?<![\w:])(?:[a-z]:[/\\]|file:[/]|\\\\[\w.-]+\\|'
@@ -202,7 +205,7 @@ def scoped_scan(root: Path, private_terms: Path | None = None) -> tuple[dict, st
                 else:
                     text = raw.decode('utf-8-sig', errors='replace')
                     found.update(_check(text, rules))
-                    if path.suffix.lower() in {'.shader', '.gdshader', '.asset', '.prefab', '.meta', '.tscn', '.tres', '.mat'}:
+                    if path.suffix.lower() in {'.shader', '.gdshader', '.shadergraph', '.asset', '.prefab', '.meta', '.tscn', '.tres', '.mat'}:
                         if not ASSET.fullmatch(name):
                             found.add('unexpected_asset')
                     if (path.suffix.lower()[1:] not in TEXT and path.name.lower() not in NAMES

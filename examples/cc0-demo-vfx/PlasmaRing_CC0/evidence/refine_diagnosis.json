@@ -1,0 +1,97 @@
+{
+  "action": "Isolate the layer and check one scale axis or size curve.",
+  "category": "size",
+  "engines": {
+    "godot": {
+      "issues": [],
+      "status": "pass"
+    },
+    "unity": {
+      "issues": [],
+      "status": "pass"
+    }
+  },
+  "failing_samples": [
+    {
+      "issues": [
+        "aabb_iou",
+        "size_error",
+        "color_error",
+        "mask_iou",
+        "coverage_error",
+        "energy_error",
+        "color/r",
+        "color/g",
+        "color/b",
+        "layer/layer_0/aabb_iou",
+        "layer/layer_0/size_error",
+        "layer/layer_1/aabb_iou",
+        "layer/layer_1/size_error"
+      ],
+      "ms": 100,
+      "unmatched_layers": []
+    },
+    {
+      "issues": [
+        "aabb_iou",
+        "color_error",
+        "mask_iou",
+        "coverage_error",
+        "energy_error",
+        "color/r",
+        "color/g",
+        "color/b",
+        "layer/layer_0/aabb_iou",
+        "layer/layer_0/size_error",
+        "layer/layer_1/aabb_iou"
+      ],
+      "ms": 300,
+      "unmatched_layers": []
+    },
+    {
+      "issues": [
+        "aabb_iou",
+        "color_error",
+        "mask_iou",
+        "coverage_error",
+        "color/g",
+        "color/b",
+        "layer/layer_0/aabb_iou",
+        "layer/layer_0/size_error",
+        "layer/layer_1/aabb_iou"
+      ],
+      "ms": 600,
+      "unmatched_layers": []
+    },
+    {
+      "issues": [
+        "color_error",
+        "mask_iou",
+        "color/g",
+        "color/b",
+        "layer/layer_0/aabb_iou",
+        "layer/layer_0/size_error"
+      ],
+      "ms": 1000,
+      "unmatched_layers": []
+    },
+    {
+      "issues": [
+        "aabb_iou",
+        "size_error",
+        "color_error",
+        "color/b",
+        "layer/layer_0/aabb_iou",
+        "layer/layer_0/size_error"
+      ],
+      "ms": 1600,
+      "unmatched_layers": []
+    }
+  ],
+  "ir_digest": "70830cfbe329c157b479d58ad2bf32df20db43b6e257a6bf0242196505986b3d",
+  "status": "fail",
+  "trials": [],
+  "worst_metric": "layer/layer_0/aabb_iou",
+  "worst_ms": 100,
+  "worst_score": 6.152096763324752
+}

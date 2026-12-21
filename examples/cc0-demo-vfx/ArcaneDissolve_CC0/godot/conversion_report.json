@@ -1,0 +1,130 @@
+{
+  "approximations": [
+    {
+      "detail": "Gradient keys assume sRGB colors and linear-light interpolation",
+      "layer": "layer_0"
+    },
+    {
+      "detail": "Gradient keys assume sRGB colors and linear-light interpolation",
+      "layer": "layer_1"
+    },
+    {
+      "detail": "circle samples 256 directed spawn points with native random selection",
+      "layer": "layer_0"
+    },
+    {
+      "detail": "Phase, spacing and traversal speed use random native spawn order",
+      "layer": "layer_0"
+    },
+    {
+      "detail": "sphere samples 256 directed spawn points with native random selection",
+      "layer": "layer_1"
+    }
+  ],
+  "assets": [
+    {
+      "encoding": "srgb",
+      "id": "asset_c9cb102d62c21604c34bf0665f72aad359d97d54f29c49f45e0ea3ee8a6fccc9",
+      "kind": "texture",
+      "sha256": "c9cb102d62c21604c34bf0665f72aad359d97d54f29c49f45e0ea3ee8a6fccc9",
+      "uri": "assets/c9cb102d62c21604c34bf0665f72aad359d97d54f29c49f45e0ea3ee8a6fccc9.png"
+    },
+    {
+      "encoding": "srgb",
+      "id": "asset_7d63fbf8d9fd0ff0564d1571d69dcd8a03f16da5ac3c7c97c32ea28419a5146f",
+      "kind": "texture",
+      "sha256": "7d63fbf8d9fd0ff0564d1571d69dcd8a03f16da5ac3c7c97c32ea28419a5146f",
+      "uri": "assets/7d63fbf8d9fd0ff0564d1571d69dcd8a03f16da5ac3c7c97c32ea28419a5146f.png"
+    },
+    {
+      "encoding": "srgb",
+      "id": "asset_5d6f9ca4ce0721bd4ccace92cdc691e2de51cc1417b7ff5c4a4d68845938633d",
+      "kind": "texture",
+      "sha256": "5d6f9ca4ce0721bd4ccace92cdc691e2de51cc1417b7ff5c4a4d68845938633d",
+      "uri": "assets/5d6f9ca4ce0721bd4ccace92cdc691e2de51cc1417b7ff5c4a4d68845938633d.png"
+    },
+    {
+      "encoding": "srgb",
+      "id": "asset_d9ad11198ffcd0931c8a71db8c65ffb78128536071bcfe178e865f6d8f5e23d9",
+      "kind": "texture",
+      "sha256": "d9ad11198ffcd0931c8a71db8c65ffb78128536071bcfe178e865f6d8f5e23d9",
+      "uri": "assets/d9ad11198ffcd0931c8a71db8c65ffb78128536071bcfe178e865f6d8f5e23d9.png"
+    }
+  ],
+  "direction": "unity_shuriken_to_godot4",
+  "effect": "ArcaneDissolve_CC0",
+  "files_sha256": {
+    "assets/5d6f9ca4ce0721bd4ccace92cdc691e2de51cc1417b7ff5c4a4d68845938633d.png": "5d6f9ca4ce0721bd4ccace92cdc691e2de51cc1417b7ff5c4a4d68845938633d",
+    "assets/7d63fbf8d9fd0ff0564d1571d69dcd8a03f16da5ac3c7c97c32ea28419a5146f.png": "7d63fbf8d9fd0ff0564d1571d69dcd8a03f16da5ac3c7c97c32ea28419a5146f",
+    "assets/c9cb102d62c21604c34bf0665f72aad359d97d54f29c49f45e0ea3ee8a6fccc9.png": "c9cb102d62c21604c34bf0665f72aad359d97d54f29c49f45e0ea3ee8a6fccc9",
+    "assets/d9ad11198ffcd0931c8a71db8c65ffb78128536071bcfe178e865f6d8f5e23d9.png": "d9ad11198ffcd0931c8a71db8c65ffb78128536071bcfe178e865f6d8f5e23d9",
+    "effect.tscn": "09765554ac84d4763457a0fe85d75e6fd47388a896ed1b2ad08aac9a0d1913dc",
+    "ir.json": "cd338575165e96022209f1db94407ebd11f2f8de27822f201050781fff6d90f4",
+    "vfx_uberfxsg_add_0_srgb.gdshader": "b08d200e4333a366d701f33167d985efdfe5dd067adbb145b0dcbb762e33c21b"
+  },
+  "format": 1,
+  "ir_digest": "bf74def575522a0c76250669ee82f987b35ccc355778a92f62103796a0d021b7",
+  "mapped_modules": {
+    "layer_0": [
+      "ColorModule",
+      "CustomDataModule",
+      "EmissionModule",
+      "InitialModule",
+      "RotationModule",
+      "ShapeModule",
+      "SizeModule"
+    ],
+    "layer_1": [
+      "ColorModule",
+      "EmissionModule",
+      "InitialModule",
+      "RotationModule",
+      "ShapeModule",
+      "SizeModule"
+    ]
+  },
+  "native_properties": {
+    "layer_0": [
+      "GPUParticles3D",
+      "ParticleProcessMaterial",
+      "GradientTexture1D",
+      "CurveTexture",
+      "ShaderMaterial",
+      "circle",
+      "billboard",
+      "add",
+      "transform",
+      "texture",
+      "uv_scroll",
+      "dissolve",
+      "angular_rad_s",
+      "gravity_modifier",
+      "QuadMesh"
+    ],
+    "layer_1": [
+      "GPUParticles3D",
+      "ParticleProcessMaterial",
+      "GradientTexture1D",
+      "CurveTexture",
+      "ShaderMaterial",
+      "sphere",
+      "billboard",
+      "add",
+      "transform",
+      "texture",
+      "dissolve",
+      "angular_rad_s",
+      "gravity_modifier",
+      "QuadMesh"
+    ]
+  },
+  "nodes": {
+    "layer_0": "layer_0",
+    "layer_1": "layer_1"
+  },
+  "prefab_sha256": "e3d62f093a0cc4426ab3bb9927378ee292e7d6d1947d00ced8d8308be99c30e8",
+  "runtime_contracts": [],
+  "scene": "effect.tscn",
+  "scope": "Conversion only. No native comparison, rights clearance or visual approval.",
+  "status": "converted"
+}

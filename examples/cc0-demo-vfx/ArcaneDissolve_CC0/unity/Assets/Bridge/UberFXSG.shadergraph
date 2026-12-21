@@ -1,0 +1,15 @@
+{
+  "m_SGVersion": 3,
+  "m_Type": "UnityEditor.ShaderGraph.GraphData",
+  "m_ObjectId": "cc000000000000000000000000000001",
+  "m_Properties": [
+    "p_MainTexturePanning",
+    "p_DetailNoisePanning",
+    "p_Disolve_Fade_Range",
+    "p_DisolveAmount",
+    "p_DisolveSoftness",
+    "p_DistortionIntensity",
+    "p_BillboardRadialFeather"
+  ],
+  "m_License": "CC0-1.0"
+}

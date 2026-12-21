@@ -10,7 +10,7 @@
     }
   },
   "case": "SmokeBurst_CC0",
-  "evidence_digest": "9cfd8097b9f4cb06cdfad40825047e832afa42d2a4648f59df50410c920e65e7",
+  "evidence_digest": "2009cdd584423ae968c6ea72c87d74e1cd28cbd9287aa163fd3a36c6d6eb3fee",
   "gates": {
     "L1": {
       "approximations": 7,
@@ -1969,10 +1969,10 @@
         "unity": 5
       },
       "sanitization": {
-        "files_scanned": 334,
+        "files_scanned": 484,
         "findings": {},
         "hits": 0,
-        "images": 96,
+        "images": 148,
         "private_rules": false,
         "status": "pass"
       },

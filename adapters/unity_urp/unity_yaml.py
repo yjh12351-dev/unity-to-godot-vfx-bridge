@@ -10,6 +10,7 @@ import numpy as np
 
 from core.transforms import change_basis, quat_matrix, quaternion_in_basis, unit
 from core.validation import validate
+from vfx_ir_bridge.uberfx import normalize_uberfx_material
 from .shuriken_curves import appearance, bounds, curve, motion, scalar
 from .unity_assets import Assets, documents, file_id, parse_material, reference_kind, safe_path
 
@@ -18,7 +19,7 @@ SHAPES = {0: 'sphere', 1: 'sphere', 2: 'hemisphere', 3: 'hemisphere', 4: 'cone',
           15: 'box', 16: 'box'}
 MODES = ('random', 'loop', 'ping_pong', 'burst_spread')
 MODULES = {'InitialModule', 'ShapeModule', 'EmissionModule', 'SizeModule', 'ColorModule', 'UVModule',
-           'SubModule', 'ClampVelocityModule', 'LimitVelocityModule', 'VelocityModule', 'ForceModule',
+           'SubModule', 'CustomDataModule', 'ClampVelocityModule', 'LimitVelocityModule', 'VelocityModule', 'ForceModule',
            'RotationModule', 'NoiseModule'}
 
 
@@ -332,6 +333,12 @@ def parse_prefab(path: Path, unity_root: Path | None = None, *, asset_dir: Path 
             loss('Random start rotation direction omitted')
         settings = motion(ps, main, loss)
         summary, profile = assets.material(renderer.get('m_Materials') or [], local, loss)
+        custom_data = ps.get('CustomDataModule') or {}
+        custom_data_enabled = bool(custom_data.get('enabled', custom_data.get('m_Enabled', 0)))
+        if custom_data_enabled and profile.get('pattern') != 'uberfxsg':
+            loss('CustomDataModule requires a translated material input', 'external_resource')
+        if profile.get('pattern') == 'uberfxsg':
+            profile = normalize_uberfx_material(profile, custom_data_dissolve=custom_data_enabled)
         transform = _transform(go, by_owner, by_id, parents, objects, loss)
         if ps.get('scalingMode') and ('parent' in transform or transform['scale'] != [1, 1, 1]):
             loss('Layer TRS retains hierarchy scale without local-only or shape-only scaling modes')
