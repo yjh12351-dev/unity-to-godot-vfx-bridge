@@ -132,7 +132,7 @@ class IntegrationTests(unittest.TestCase):
              patch.dict(os.environ, GODOT_BIN='no-such-editor', UNITY_EDITOR=''), redirect_stdout(StringIO()):
             self.assertEqual(run_all.run([self.name]), 2)
         report = json.loads((self.case / run_all.REPORT).read_bytes())
-        self.assertEqual((self.case / 'evidence' / report['index']).resolve(), self.examples / run_all.INDEX)
+        self.assertEqual((self.case / 'evidence' / report['index']).resolve(), (self.examples / run_all.INDEX).resolve())
         self.assertEqual(report['gates']['L2']['godot']['status'], 'blocked')
         self.assertEqual(report['gates']['L4']['status'], 'blocked')
         self.assertEqual(report['gates']['L5']['status'], 'pass')
