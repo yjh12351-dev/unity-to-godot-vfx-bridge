@@ -21,6 +21,11 @@ def indexed(entries):
     return table
 
 
+def blocking_contracts(contracts):
+    """Return unresolved contracts that block standalone scene generation."""
+    return [c for c in contracts if c.get('on_missing', 'block') != 'preview_only']
+
+
 def validate(ir, root=None, bindings=None, require_complete=True, *, check_files=True):
     """Only an importer without a staging directory can omit file IO during analysis."""
     if not check_files and require_complete:
@@ -65,6 +70,22 @@ def validate(ir, root=None, bindings=None, require_complete=True, *, check_files
             raise ValueError(f'{name}: invalid transform')
         appearance = layer['appearance']
         material = appearance['material']
+        if 'refraction' in material:
+            refrac = material['refraction']
+            if not (0.0 <= refrac['strength'] <= 0.5):
+                raise ValueError(f'{name}: refraction strength out of range')
+            if not (0.0 <= refrac.get('chromatic_aberration', 0.35) <= 2.0):
+                raise ValueError(f'{name}: refraction chromatic_aberration out of range')
+            if not (0.0 <= refrac.get('rim_energy', 0.3) <= 10.0):
+                raise ValueError(f'{name}: refraction rim_energy out of range')
+        if 'collision' in layer:
+            col = layer['collision']
+            if not (0.0 <= col['bounce'] <= 1.0 and 0.0 <= col['friction'] <= 1.0):
+                raise ValueError(f'{name}: collision bounce/friction out of range')
+            if not (0.0 <= col.get('spawn_clearance_m', 0.04) <= 0.20):
+                raise ValueError(f'{name}: collision spawn_clearance_m out of range')
+            if 'base_size_m' in col and col['base_size_m'] < 0.0:
+                raise ValueError(f'{name}: collision base_size_m must be non-negative')
         if 'flipbook' in material:
             if 'atlas' not in material:
                 raise ValueError(f'{name}: flipbook requires an atlas')
@@ -114,10 +135,17 @@ def validate(ir, root=None, bindings=None, require_complete=True, *, check_files
             list(TopologicalSorter(graph).static_order())
         except CycleError as exc:
             raise ValueError('Cyclic graph') from exc
+    cues = indexed(ir.get('companion_events', []))
+    for cue_id, cue in cues.items():
+        if cue['time_s'] > ir['window_s'] + 1e-9:
+            raise ValueError(f'{cue_id}: companion event starts after the simulation window')
+        if 'envelope' in cue:
+            curve(cue['envelope'], 0)
     ends = effective_layer_end_times(ir)
     if any(math.isfinite(end) and end > ir['window_s'] + 1e-9 for end in ends.values()):
         raise ValueError('Emission or sub-emitter lifetime exceeds the simulation window')
     missing = resolve_contracts(ir, bindings)
-    if missing and require_complete:
-        raise ValueError('Unresolved runtime contracts: '+', '.join(c['kind'] for c in missing))
+    blocking = blocking_contracts(missing)
+    if blocking and require_complete:
+        raise ValueError('Unresolved runtime contracts: '+', '.join(c['kind'] for c in blocking))
     return missing

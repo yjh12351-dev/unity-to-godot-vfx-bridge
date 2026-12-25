@@ -18,10 +18,20 @@ from adapters.unity_urp.unity_assets import (
 )
 from adapters.unity_urp.unity_yaml import parse_prefab, UnsupportedPrefab
 from core.adapter_base import fingerprint, save_json
-from core.validation import validate
+from core.validation import blocking_contracts, validate
 
 REPORT = 'conversion_report.json'
 ASSET = re.compile(r'assets/([0-9a-f]{64})\.(png|jpg|obj)')
+DIRECTION = {
+    'unity_shuriken': 'unity_shuriken_to_godot4',
+    'ue5_niagara': 'ue5_niagara_to_godot4',
+}
+
+
+def _direction(profile):
+    if profile not in DIRECTION:
+        raise ValueError(f'Unsupported conversion profile: {profile}')
+    return DIRECTION[profile]
 
 
 MAX_BUNDLE_ENTRIES = 16_384
@@ -134,9 +144,10 @@ def _sources(ir):
 def _report(ir, folder, rendered):
     source = ir['source']
     issues = ir['runtime_contracts']
+    blocking = blocking_contracts(issues)
     approx = source['approximations'] + rendered.get('approximations', [])
-    return dict(format=1, direction='unity_shuriken_to_godot4', status='blocked' if issues else 'converted',
-                effect=ir['id'], scene=None if issues else 'effect.tscn', ir_digest=fingerprint(ir),
+    return dict(format=1, direction=_direction(source['profile']), status='blocked' if blocking else 'converted',
+                effect=ir['id'], scene=None if blocking else 'effect.tscn', ir_digest=fingerprint(ir),
                 prefab_sha256=source['prefab_sha256'], mapped_modules=source['mapped_modules'],
                 native_properties=rendered.get('mapped', {}), nodes=rendered.get('nodes', {}),
                 approximations=approx, runtime_contracts=issues, assets=ir['resources'],
@@ -166,12 +177,12 @@ def _emit(ir, folder):
         raise ValueError('Unexpected files before native emission')
     validate(ir, folder, require_complete=False)
     rendered = {}
-    if not ir['runtime_contracts']:
+    if not blocking_contracts(ir['runtime_contracts']):
         rendered = emit_native(ir, folder)
         for row in rendered.get('contracts', []):
             ir['runtime_contracts'].append(dict(id='export_gap_'+str(len(ir['runtime_contracts'])),
                 layer=row['layer'], kind=row['kind'], detail=row['detail'], status='unverified', on_missing='block'))
-        if ir['runtime_contracts']:
+        if blocking_contracts(ir['runtime_contracts']):
             (folder / 'effect.tscn').unlink(missing_ok=True)
         else:
             ids = {x['id'] for x in ir['layers']}
@@ -261,7 +272,7 @@ def verify_bundle(folder: Path, *, preview=False):
             raise ValueError('Bundle changed during verification')
         return result
 
-    if report.get('format') != 1 or report.get('direction') != 'unity_shuriken_to_godot4':
+    if report.get('format') != 1 or report.get('direction') not in DIRECTION.values():
         raise ValueError('Wrong bundle format')
     if report.get('status') == 'blocked':
         if (not report.get('runtime_contracts') or report.get('scene') is not None or
@@ -274,7 +285,9 @@ def verify_bundle(folder: Path, *, preview=False):
             if any(seen.get(a['uri']) != a['sha256'] for a in ir['resources']):
                 raise ValueError('Unexpected blocked asset digest')
             expected = {'ir.json', *(asset['uri'] for asset in ir['resources'])}
-            if (not ir['runtime_contracts'] or set(seen) != expected or ir.get('source', {}).get('profile') != 'unity_shuriken' or
+            profile = ir.get('source', {}).get('profile')
+            if (not blocking_contracts(ir['runtime_contracts']) or set(seen) != expected or
+                    profile not in DIRECTION or DIRECTION[profile] != report.get('direction') or
                     fingerprint(report) != fingerprint(_report(ir, folder, {}))):
                 raise ValueError('Blocked report and IR differ')
         elif seen or report['assets'] or report['nodes'] or report['mapped_modules'] or report['native_properties']:
@@ -290,7 +303,8 @@ def verify_bundle(folder: Path, *, preview=False):
     ir = _read(folder / 'ir.json')
     validate(ir, require_complete=False, check_files=False)
     _sources(ir)
-    if ir.get('source', {}).get('profile') != 'unity_shuriken' or report['ir_digest'] != fingerprint(ir):
+    profile = ir.get('source', {}).get('profile')
+    if profile not in DIRECTION or DIRECTION[profile] != report.get('direction') or report['ir_digest'] != fingerprint(ir):
         raise ValueError('Wrong conversion profile or stale IR')
     with _temporary('verify-native-') as scratch:
         for asset in ir['resources']:
@@ -319,4 +333,4 @@ def verify_bundle(folder: Path, *, preview=False):
             raise ValueError('Regenerated scene or report differs')
     return finish(status='pass', checks='schema, hashes, resource closure and deterministic regeneration',
                   effect=ir['id'], layers=len(ir['layers']), files=len(seen)+1, dependencies=_dependencies(folder),
-                  approximations=len(report['approximations']), runtime_contracts=[])
+                  approximations=len(report['approximations']), runtime_contracts=report['runtime_contracts'])

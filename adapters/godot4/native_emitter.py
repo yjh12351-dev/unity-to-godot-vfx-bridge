@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from graphlib import TopologicalSorter
+import json
 import math
 from pathlib import Path
 import posixpath
@@ -18,6 +19,8 @@ ZERO = (0, 0, 0)
 EVENT = {'birth': (4, 'start'), 'death': (2, 'end'), 'collision': (3, 'collision')}
 BLEND = {'alpha': 'blend_mix', 'add': 'blend_add', 'premultiplied': 'blend_premul_alpha', 'multiply': 'blend_mul'}
 ALIGN = {'local': 0, 'view': 1, 'velocity': 2, 'vertical': 3, 'horizontal': 4, 'world': 5, 'facing': 6}
+REFRACT_MODE = {'radial': 0, 'directional': 1, 'flow': 2, 'glitch': 3, 'glass': 4}
+COLLISION_MODE = {'rigid': 1, 'hide_on_contact': 2}
 
 
 def _num(x):
@@ -51,25 +54,74 @@ def _block(header, props):
     return '\n'.join(lines)
 
 
+def _godot_variant(value):
+    if isinstance(value, bool):
+        return 'true' if value else 'false'
+    if isinstance(value, (int, float)):
+        return _num(value)
+    if isinstance(value, str):
+        return json.dumps(value, ensure_ascii=False)
+    if isinstance(value, (list, tuple)):
+        return '[' + ', '.join(_godot_variant(item) for item in value) + ']'
+    if isinstance(value, dict):
+        items = (f'{json.dumps(str(k), ensure_ascii=False)}: {_godot_variant(v)}'
+                 for k, v in sorted(value.items()))
+        return '{' + ', '.join(items) + '}'
+    raise ValueError(f'Unsupported Godot variant type: {type(value).__name__}')
+
+
 class _Scene:
-    def __init__(self, bundle, resources):
+    def __init__(self, bundle, resources, *, scene_rel_path='effect.tscn', resource_prefix='', shader_dir=''):
         self.bundle = bundle
         self.assets = {a['id']: a for a in resources}
         self.external = {}
         self.resources = []
         self.nodes = ['[node name="Effect" type="Node3D"]']
 
+        rel = str(scene_rel_path).replace('\\', '/')
+        if (not re.fullmatch(r'[a-zA-Z0-9_./-]+\.tscn', rel) or rel.startswith('/') or '..' in rel.split('/')
+                or not (self.bundle / rel).resolve().is_relative_to(self.bundle.resolve())):
+            raise ValueError('Unsafe scene_rel_path')
+        self.scene_rel_path = rel
+        self.scene_dir = posixpath.dirname(rel)
+
+        sdir = str(shader_dir).replace('\\', '/').strip('/')
+        if sdir:
+            if (not re.fullmatch(r'[a-zA-Z0-9_./-]+', sdir) or '..' in sdir.split('/')
+                    or not (self.bundle / sdir).resolve().is_relative_to(self.bundle.resolve())):
+                raise ValueError('Unsafe shader_dir')
+        self.shader_dir = sdir
+
+        prefix = str(resource_prefix)
+        if prefix:
+            if '\\' in prefix or '..' in prefix.split('/') or not prefix.startswith('res://'):
+                raise ValueError('Unsafe resource_prefix')
+            if not prefix.endswith('/'):
+                prefix += '/'
+        self.resource_prefix = prefix
+
     def ext(self, kind, uri, content=None):
-        if uri not in self.external:
-            path = self.bundle / uri
-            if not re.fullmatch(r'[a-zA-Z0-9_./-]+', uri) or '..' in uri.split('/') or not path.resolve().is_relative_to(self.bundle.resolve()):
+        disk_uri = uri
+        if content is not None and kind == 'Shader' and self.shader_dir and '/' not in uri:
+            disk_uri = f'{self.shader_dir}/{uri}'
+        if disk_uri not in self.external:
+            path = self.bundle / disk_uri
+            if (not re.fullmatch(r'[a-zA-Z0-9_./-]+', disk_uri) or disk_uri.startswith('/')
+                    or '..' in disk_uri.split('/') or not path.resolve().is_relative_to(self.bundle.resolve())):
                 raise ValueError('Unsafe emitter dependency')
             if content is not None:
+                path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(content, encoding='utf8', newline='\n')
             if not path.is_file():
                 raise ValueError('Missing emitter dependency')
-            self.external[uri] = (kind, str(len(self.external) + 1))
-        return f'ExtResource("{self.external[uri][1]}")'
+            if self.resource_prefix:
+                scene_uri = self.resource_prefix + disk_uri
+            elif self.scene_dir:
+                scene_uri = posixpath.relpath(disk_uri, self.scene_dir)
+            else:
+                scene_uri = disk_uri
+            self.external[disk_uri] = (kind, scene_uri, str(len(self.external) + 1))
+        return f'ExtResource("{self.external[disk_uri][2]}")'
 
     def sub(self, kind, **props):
         key = f'{kind}_{len(self.resources) + 1}'
@@ -79,10 +131,12 @@ class _Scene:
     def write(self):
         steps = len(self.external) + len(self.resources) + 1
         blocks = [f'[gd_scene load_steps={steps} format=3]']
-        blocks.extend(f'[ext_resource type="{kind}" path="{uri}" id="{key}"]'
-                      for uri, (kind, key) in self.external.items())
-        (self.bundle / 'effect.tscn').write_text('\n\n'.join(blocks + self.resources + self.nodes) + '\n',
-                                                encoding='utf8', newline='\n')
+        blocks.extend(f'[ext_resource type="{kind}" path="{scene_uri}" id="{key}"]'
+                      for kind, scene_uri, key in self.external.values())
+        dest = self.bundle / self.scene_rel_path
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text('\n\n'.join(blocks + self.resources + self.nodes) + '\n',
+                        encoding='utf8', newline='\n')
 
     def curve(self, keys):
         # Godot stores separate left and right slopes even in linear tangent mode.
@@ -128,13 +182,19 @@ def _visibility_aabb(layer):
     else:
         half = np.asarray([shape.get('radius_m', 0)] * 3, float)
     rotation = euler_zxy(shape.get('rotation_deg', ZERO))
-    extent = np.abs(rotation) @ half + np.abs(np.asarray(shape.get('offset_m', ZERO), float))
+    offset = np.asarray(shape.get('offset_m', ZERO), float).copy()
+    collision = layer.get('collision')
+    if collision is not None:
+        offset[1] += float(collision.get('spawn_clearance_m', 0.04))
+    extent = np.abs(rotation) @ half + np.abs(offset)
 
     appearance = layer['appearance']
     width, height = appearance['size_m']
     size = np.asarray([width, height, max(width, height)], float) / 2
     pivot = np.abs(np.asarray(layer['renderer'].get('pivot', ZERO), float)) * np.asarray([width, height, max(width, height)])
     extent += size + pivot
+    if collision is not None and 'base_size_m' in collision:
+        extent += float(collision['base_size_m'])
 
     emission = layer['emission']
     motion = layer.get('motion', {})
@@ -144,8 +204,15 @@ def _visibility_aabb(layer):
         speed += max(abs(value) for _, value in keys)
     acceleration = float(np.linalg.norm(emission.get('acceleration_mps2', ZERO)))
     acceleration += float(np.linalg.norm(motion.get('force_mps2', ZERO)))
+    if collision is not None:
+        grav_scale = abs(float(motion.get('gravity_modifier', 0.0)))
+        for _, g_val in motion.get('curves', {}).get('gravity', []):
+            grav_scale = max(grav_scale, abs(float(g_val)))
+        acceleration += 9.81 * grav_scale
     lifetime = emission['lifetime_s']
     distance = speed * lifetime + .5 * acceleration * lifetime * lifetime
+    if collision is not None and collision['mode'] == 'rigid':
+        distance *= 1.0 + 0.5 * float(collision.get('bounce', 0.0))
     extent += distance
     extent *= max(abs(value) for value in layer.get('scale', [1, 1, 1]))
     extent = np.maximum(extent + .01, .01)
@@ -290,6 +357,19 @@ def _process(scene, layer, rotation, local, link, note):
         mode, when = EVENT[link['event']]
         p.update(sub_emitter_mode=mode, sub_emitter_keep_velocity=link.get('inherit_velocity', False))
         p['sub_emitter_amount_at_' + when] = link.get('count', 1)
+    if 'collision' in layer:
+        col = layer['collision']
+        p['collision_mode'] = COLLISION_MODE[col['mode']]
+        p['collision_bounce'] = float(col['bounce'])
+        p['collision_friction'] = float(col['friction'])
+        p['collision_use_scale'] = bool(col.get('use_scale', True))
+        if 'base_size_m' in col:
+            p['collision_base_size'] = float(col['base_size_m'])
+        clearance = float(col.get('spawn_clearance_m', 0.04))
+        if clearance:
+            offset = list(layer['shape'].get('offset_m', ZERO))
+            offset[1] = float(offset[1]) + clearance
+            p['emission_shape_offset'] = _v(offset)
     return scene.sub('ParticleProcessMaterial', **p)
 
 
@@ -408,9 +488,156 @@ def _draw_uberfx(scene, layer, note):
     return mesh, material
 
 
-def _draw(scene, layer, note):
+def _mesh_pass(scene, layer):
+    a, r = layer['appearance'], layer['renderer']
+    width, height = a['size_m']
+    is_mesh = r['kind'] == 'mesh'
+    if not is_mesh:
+        return scene.sub('QuadMesh', size=_v([width, height])), is_mesh
+    if 'mesh' in r:
+        from .mesh_asset import export_mesh
+        asset = scene.assets[r['mesh']]
+        uri = 'assets/' + asset['id'] + '.obj'
+        if (asset.get('sha256') and asset['uri'] == 'assets/' + asset['sha256'] + '.obj'):
+            uri = asset['uri']
+        elif uri not in scene.external:
+            source, dest = scene.bundle / asset['uri'], scene.bundle / uri
+            if not source.resolve().is_relative_to(scene.bundle.resolve()) or not dest.resolve().is_relative_to(scene.bundle.resolve()):
+                raise ValueError('Unsafe mesh path')
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            export_mesh(source, dest)
+        return scene.ext('Mesh', uri), is_mesh
+    kind = r['builtin_mesh']
+    return scene.sub({'cube': 'BoxMesh', 'sphere': 'SphereMesh', 'capsule': 'CapsuleMesh',
+                      'cylinder': 'CylinderMesh', 'plane': 'PlaneMesh', 'quad': 'QuadMesh'}[kind]), is_mesh
+
+
+def _refraction_priorities(order, layers):
+    entries = []
+    for idx, k in enumerate(order):
+        mat = layers[k]['appearance']['material']
+        if mat.get('refraction'):
+            raw = int(mat.get('render_priority', layers[k]['renderer']['priority']))
+            entries.append((raw, idx, k))
+    entries.sort()
+    assigned = {}
+    prev = None
+    total = len(entries)
+    for rank, (raw, _, k) in enumerate(entries):
+        cap = max(-128, -2 - (total - 1 - rank))
+        prio = max(-128, min(raw, cap))
+        if prev is not None and prio <= prev:
+            prio = min(-2, prev + 1)
+        assigned[k] = prio
+        prev = prio
+    return assigned
+
+
+def _draw_refract(scene, layer, note, priority):
     a, r = layer['appearance'], layer['renderer']
     mat = a['material']
+    refrac = mat['refraction']
+    width, height = a['size_m']
+    mesh, is_mesh = _mesh_pass(scene, layer)
+
+    depth = 'depth_draw_always' if r['depth_write'] else 'depth_draw_never'
+    shader = (HERE / 'vfx_refract.gdshader').read_text('utf8')
+    shader = shader.replace('depth_draw_never', depth)
+
+    align = 'local' if is_mesh else r.get('alignment', 'view')
+    if not is_mesh and (r['kind'] == 'stretched' or layer['shape']['align_to_direction']):
+        align = 'velocity'
+    params_raw = mat.get('parameters') if isinstance(mat.get('parameters'), dict) else {}
+
+    def number(name, default=0.0):
+        value = params_raw.get(name, default)
+        return float(value[0] if isinstance(value, (list, tuple)) and value else value)
+
+    def vector(name, default):
+        value = params_raw.get(name, default)
+        if not isinstance(value, (list, tuple)) or len(value) < 2:
+            return _v(default)
+        return _v(value[:2])
+
+    fade = params_raw.get('dissolve_fade_range', (0.0, 1.0))
+    if not isinstance(fade, (list, tuple)) or len(fade) < 2:
+        fade = (0.0, 1.0)
+
+    params = dict(
+        refract_mode=REFRACT_MODE[refrac['mode']],
+        refract_strength=float(refrac['strength']),
+        distortion_chromatic=float(refrac.get('chromatic_aberration', number('distortion_chromatic', 0.35))),
+        rim_energy=float(refrac.get('rim_energy', 0.3)),
+        depth_reject_enabled=1.0 if refrac.get('depth_reject', True) else 0.0,
+        alignment=ALIGN[align],
+        lifetime=layer['emission']['lifetime_s'],
+        mesh_size=_v([width, height, width] if is_mesh else [1, 1, 1]),
+        pivot=_v(r['pivot'] if is_mesh else np.array(r['pivot']) * [width, height, 1]),
+        main_uv_tile=vector('main_uv_tile', tuple(mat.get('uv_scale', (1.0, 1.0)))),
+        main_uv_offset=vector('main_uv_offset', tuple(mat.get('uv_offset', (0.0, 0.0)))),
+        scroll_speed=vector('scroll_speed', tuple(mat.get('uv_scroll', (0.0, 0.0)))),
+        detail_uv_tile=vector('detail_uv_tile', (1.0, 1.0)),
+        detail_uv_offset=vector('detail_uv_offset', (0.0, 0.0)),
+        detail_scroll_speed=vector('detail_scroll_speed', (0.0, 0.0)),
+        alpha_override_uv_tile=vector('alpha_override_uv_tile', (1.0, 1.0)),
+        alpha_override_uv_offset=vector('alpha_override_uv_offset', (0.0, 0.0)),
+        alpha_override_scroll_speed=vector('alpha_override_scroll_speed', (0.0, 0.0)),
+        dissolve_amount=number('dissolve_amount', float(mat.get('dissolve', 0.0))),
+        dissolve_softness=number('dissolve_softness', 0.08),
+        dissolve_fade_start=float(fade[0]),
+        dissolve_fade_end=float(fade[1]),
+        dissolve_dynamic=number('dissolve_dynamic', 0.0),
+        custom_data_dissolve=number('custom_data_dissolve', 0.0),
+        dissolve_channel=number('dissolve_channel', 0.0),
+        alpha_override_channel=number('alpha_override_channel', 3.0),
+        detail_noise_enabled=number('detail_noise_enabled', 1.0 if mat.get('detail_noise') else 0.0),
+        alpha_override_enabled=number('alpha_override_enabled', 1.0 if mat.get('alpha_override') else 0.0),
+        flow_enabled=1.0 if mat.get('flow') else 0.0,
+        distortion_strength=number('distortion_strength', 0.0) if mat.get('flow') else 0.0,
+        straight_white_alpha=1.0 if mat.get('straight_white_alpha') else number('straight_white_alpha', 0.0),
+        billboard_radial_feather=number('billboard_radial_feather', 0.0),
+        texture_premultiplied=1.0 if mat.get('texture_premultiplied', False) else 0.0,
+        atlas=_v(mat.get('atlas', [1, 1])),
+        flipbook_enabled=1.0 if 'flipbook' in mat else 0.0,
+    )
+    if 'flipbook' in mat:
+        params.update(cycles=mat['flipbook']['cycles'], start_frame=mat['flipbook']['start'])
+
+    encodings = []
+    for slot, uniform, has_srgb in (
+        ('texture', 'main_texture', True),
+        ('detail_noise', 'detail_noise', False),
+        ('alpha_override', 'alpha_override_texture', True),
+        ('flow', 'flow_texture', False),
+    ):
+        asset_id = mat.get(slot)
+        if not asset_id:
+            continue
+        asset = scene.assets[asset_id]
+        params[uniform] = scene.ext('Texture2D', asset['uri'])
+        if has_srgb:
+            encodings.append(asset['encoding'])
+            if asset['encoding'] != 'srgb':
+                shader = shader.replace(f'uniform sampler2D {uniform} : source_color, ',
+                                        f'uniform sampler2D {uniform} : ')
+    if not encodings:
+        encoding = 'srgb'
+    else:
+        encoding = encodings[0] if len(set(encodings)) == 1 else '_'.join(encodings)
+    filename = f'vfx_refract_{int(r["depth_write"])}_{encoding}.gdshader'
+    raw_priority = int(mat.get('render_priority', r['priority']))
+    if priority != raw_priority:
+        note('Refraction render priority adjusted to draw before additive glow layers')
+    material = scene.sub('ShaderMaterial', render_priority=priority, shader=scene.ext('Shader', filename, shader),
+                         **{'shader_parameter/' + k: v for k, v in params.items()})
+    return mesh, material
+
+
+def _draw(scene, layer, note, refract_priority=None):
+    a, r = layer['appearance'], layer['renderer']
+    mat = a['material']
+    if mat.get('refraction'):
+        return _draw_refract(scene, layer, note, refract_priority if refract_priority is not None else -2)
     if is_uberfxsg(mat):
         return _draw_uberfx(scene, layer, note)
     width, height = a['size_m']
@@ -525,8 +752,15 @@ def _timing(scene, e, child, note):
     return timing
 
 
-def emit_native(ir: dict, bundle: Path) -> dict:
-    """Write effect.tscn and its dependencies. Return paths relative to the Effect root."""
+def emit_native(
+    ir: dict,
+    bundle: Path,
+    *,
+    scene_rel_path: str = 'effect.tscn',
+    resource_prefix: str = '',
+    shader_dir: str = '',
+) -> dict:
+    """Write a Godot 4 particle scene and its dependencies. Return paths relative to Effect."""
     layers = {l['id']: l for l in ir['layers']}
     paths, rotations, children = {}, {}, set()
     result = dict(nodes=paths, mapped={}, approximations=[], contracts=[])
@@ -559,9 +793,11 @@ def emit_native(ir: dict, bundle: Path) -> dict:
         parent = layer.get('parent')
         paths[k] = paths[parent] + '/' + k if parent else k
         rotations[k] = rotations.get(parent, np.eye(3)) @ quat_matrix(layer['rotation_xyzw'])
+    refract_priorities = _refraction_priorities(order, layers)
     bundle = Path(bundle)
     bundle.mkdir(parents=True, exist_ok=True)
-    scene = _Scene(bundle, ir['resources'])
+    scene = _Scene(bundle, ir['resources'], scene_rel_path=scene_rel_path,
+                   resource_prefix=resource_prefix, shader_dir=shader_dir)
     total_slots = 0
     for k in order:
         layer = layers[k]
@@ -572,7 +808,9 @@ def emit_native(ir: dict, bundle: Path) -> dict:
         link = next(iter(layer['sub_emitters']), None)
         mapped = ['GPUParticles3D', 'ParticleProcessMaterial', 'GradientTexture1D', 'CurveTexture',
                   'ShaderMaterial', layer['shape']['kind'], r['kind'], material['blend'], 'transform']
-        mapped.extend(key for key in ('texture', 'atlas', 'flipbook', 'uv_scroll', 'dissolve') if key in material)
+        mapped.extend(key for key in ('texture', 'atlas', 'flipbook', 'uv_scroll', 'dissolve', 'refraction') if key in material)
+        if 'collision' in layer:
+            mapped.append('collision')
         mapped.extend(key for key in layer.get('motion', {}) if key not in ('curves', 'dampen'))
         if r['kind'] != 'mesh':
             mapped.append('QuadMesh')
@@ -594,9 +832,21 @@ def emit_native(ir: dict, bundle: Path) -> dict:
             relative = posixpath.relpath(paths[link['layer']], paths[k])
             props['sub_emitter'] = f'NodePath("{relative}")'
         props['process_material'] = _process(scene, layer, rotations[k], local, link, note)
-        props['draw_pass_1'], props['material_override'] = _draw(scene, layer, note)
+        props['draw_pass_1'], props['material_override'] = _draw(scene, layer, note, refract_priorities.get(k))
         parent = paths.get(layer.get('parent'), '.')
         scene.nodes.append(_block(f'[node name="{k}" type="GPUParticles3D" parent="{parent}"]', props))
         result['mapped'][k] = mapped
+    cues = ir.get('companion_events') or []
+    if cues:
+        if 'CompanionCueEmitter' in layers:
+            raise ValueError('Layer ID conflicts with reserved CompanionCueEmitter node')
+        cue_script = 'vfx_cue_emitter.gd'
+        cue_props = dict(
+            script=scene.ext('Script', cue_script, (HERE / cue_script).read_text('utf8')),
+            cues=_godot_variant(cues),
+            cycle_seconds=ir['window_s'],
+            loop=any(l['emission'].get('loop', False) for l in ir['layers']),
+        )
+        scene.nodes.append(_block('[node name="CompanionCueEmitter" type="Node" parent="."]', cue_props))
     scene.write()
     return result

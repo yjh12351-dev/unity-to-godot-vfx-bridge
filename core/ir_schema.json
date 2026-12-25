@@ -15,11 +15,12 @@
       "id":{"$ref":"#/$defs/id"},"kind":{"enum":["texture","mesh","shader","material"]},
       "uri":{"type":"string","pattern":"^[a-zA-Z0-9_][a-zA-Z0-9_./-]*$"},"sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},"encoding":{"enum":["linear","srgb","data"]}}}},
     "source":{"type":"object","additionalProperties":false,"required":["profile","prefab_sha256","mapped_modules","approximations"],"properties":{
-      "profile":{"const":"unity_shuriken"},"prefab_sha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},
+      "profile":{"enum":["unity_shuriken","ue5_niagara"]},"source_engine_version":{"type":"string","maxLength":120},"prefab_sha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},
       "mapped_modules":{"type":"object","propertyNames":{"$ref":"#/$defs/id"},"additionalProperties":{"type":"array","items":{"type":"string","minLength":1}}},
       "approximations":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["layer","detail"],"properties":{"layer":{"$ref":"#/$defs/id"},"detail":{"type":"string","minLength":1,"maxLength":500}}}}
     }},
     "runtime_contracts":{"type":"array","items":{"$ref":"#/$defs/contract"}},
+    "companion_events":{"type":"array","items":{"$ref":"#/$defs/companion_event"}},
     "layers":{"type":"array","minItems":1,"maxItems":512,"items":{"$ref":"#/$defs/layer"}}
   },
   "$defs":{
@@ -43,12 +44,40 @@
       "status":{"enum":["bound","missing","unverified"]},"on_missing":{"enum":["block","omit_layer","preview_only"]},
       "binding":{"$ref":"#/$defs/id"},"detail":{"type":"string","minLength":1,"maxLength":500}},
       "if":{"properties":{"status":{"const":"bound"}}},"then":{"required":["binding"]}},
+    "refraction":{"type":"object","additionalProperties":false,"required":["mode","strength"],"properties":{
+      "mode":{"enum":["radial","directional","flow","glitch","glass"]},
+      "strength":{"type":"number","minimum":0,"maximum":0.5},
+      "chromatic_aberration":{"type":"number","minimum":0,"maximum":2.0,"default":0.35},
+      "rim_energy":{"type":"number","minimum":0,"maximum":10.0,"default":0.3},
+      "depth_reject":{"type":"boolean","default":true}
+    }},
+    "collision":{"type":"object","additionalProperties":false,"required":["mode","bounce","friction"],"properties":{
+      "mode":{"enum":["rigid","hide_on_contact"]},
+      "bounce":{"$ref":"#/$defs/unit"},
+      "friction":{"$ref":"#/$defs/unit"},
+      "use_scale":{"type":"boolean","default":true},
+      "base_size_m":{"$ref":"#/$defs/unsigned"},
+      "spawn_clearance_m":{"type":"number","minimum":0,"maximum":0.20,"default":0.04}
+    }},
+    "companion_event":{"type":"object","additionalProperties":false,"required":["id","kind","time_s","duration_s"],"properties":{
+      "id":{"$ref":"#/$defs/id"},
+      "kind":{"type":"string","minLength":1,"maxLength":120},
+      "time_s":{"$ref":"#/$defs/unsigned"},
+      "duration_s":{"$ref":"#/$defs/unsigned"},
+      "envelope":{"$ref":"#/$defs/curve"},
+      "params":{"type":"object","additionalProperties":{"anyOf":[
+        {"type":"number"},
+        {"type":"string","maxLength":256},
+        {"type":"boolean"},
+        {"type":"array","items":{"anyOf":[{"type":"number"},{"type":"string","maxLength":256},{"type":"boolean"}]}}
+      ]}}
+    }},
     "layer":{"type":"object","additionalProperties":false,
       "required":["id","origin_m","rotation_xyzw","scale","initial_euler_deg","shape","emission","appearance","renderer","sub_emitters"],
       "properties":{
         "id":{"$ref":"#/$defs/id"},"parent":{"$ref":"#/$defs/id"},"origin_m":{"$ref":"#/$defs/v3"},"scale":{"$ref":"#/$defs/v3"},
         "rotation_xyzw":{"type":"array","minItems":4,"maxItems":4,"items":{"type":"number"}},
-        "initial_euler_deg":{"$ref":"#/$defs/v3"},"motion":{"$ref":"#/$defs/motion"},
+        "initial_euler_deg":{"$ref":"#/$defs/v3"},"motion":{"$ref":"#/$defs/motion"},"collision":{"$ref":"#/$defs/collision"},
         "shape":{"type":"object","additionalProperties":false,"required":["kind","radius_m","mode","cycles_per_s","spread","align_to_direction","arc_deg","angle_deg"],"properties":{
           "kind":{"enum":["point","edge","circle","cone","sphere","mesh","box","hemisphere"]},"radius_m":{"$ref":"#/$defs/unsigned"},
           "box_size_m":{"$ref":"#/$defs/v3"},"radius_thickness":{"$ref":"#/$defs/unit"},"rotation_deg":{"$ref":"#/$defs/v3"},"offset_m":{"$ref":"#/$defs/v3"},
@@ -73,6 +102,7 @@
             "flipbook":{"type":"object","additionalProperties":false,"required":["cycles","start","frame"],"properties":{"cycles":{"$ref":"#/$defs/unsigned"},"start":{"type":"number"},"frame":{"$ref":"#/$defs/curve"}}},
             "blend":{"enum":["add","alpha","premultiplied","multiply"]},"pattern":{"$ref":"#/$defs/id"},
             "texture":{"$ref":"#/$defs/id"},"detail_noise":{"$ref":"#/$defs/id"},"alpha_override":{"$ref":"#/$defs/id"},"flow":{"$ref":"#/$defs/id"},"shader":{"$ref":"#/$defs/id"},"shader_name":{"type":"string"},"render_priority":{"type":"integer"},"straight_white_alpha":{"type":"boolean"},"parameters":{"type":"object","additionalProperties":{"anyOf":[{"type":"number"},{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":4}]}},
+            "refraction":{"$ref":"#/$defs/refraction"},
             "atlas":{"type":"array","items":{"type":"integer","minimum":1},"minItems":2,"maxItems":2}}}}},
         "renderer":{"type":"object","additionalProperties":false,"required":["kind","pivot","priority","sort_bias_m","depth_write"],"properties":{
           "kind":{"enum":["billboard","stretched","mesh"]},"pivot":{"$ref":"#/$defs/v3"},"priority":{"type":"integer"},

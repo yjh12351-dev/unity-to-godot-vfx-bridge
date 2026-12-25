@@ -33,7 +33,7 @@ IMAGE = re.compile(NATIVE + r'(?:godot/assets/[0-9a-f]{64}|unity/Assets/Bridge/(
                    r'evidence/(?:comparison|godot-strip|'
                    r'(?:godot|unity)/(?:100|300|600|1000|1600|2800|5000)))\.png')
 ASSET = re.compile(
-    r'adapters/godot4/(?:slot_probe|vfx_uber|vfx_uberfxsg)\.gdshader|' + NATIVE +
+    r'adapters/godot4/(?:slot_probe|vfx_uber|vfx_uberfxsg|vfx_refract)\.gdshader|' + NATIVE +
     r'(?:godot/(?:preview\.tscn|slot_probe\.gdshader|vfx_(?:uberfxsg_)?(?:add|alpha)_[01]_srgb\.gdshader)|'
     r'unity/Assets/Bridge/(?:(?:SmokeMaterial\.mat|SparkMaterial\.mat|PulseMaterial\.mat|StreakMaterial\.mat|'
     r'ArcaneDissolveMaterial\.mat|ArcaneMoteMaterial\.mat|ParticlesUnlit\.shader|UberFXSG\.shadergraph)(?:\.meta)?|'
@@ -213,6 +213,21 @@ def _png(raw, texture):
             bounds == (255, 255) for bounds in image.getextrema()))
 
 
+def _is_git_worktree_pointer(path, info, root):
+    if path != root / '.git' or not stat.S_ISREG(info.st_mode) or info.st_size > 4096:
+        return False
+    try:
+        lines = _read_regular(path, info).decode('utf-8', 'strict').splitlines()
+    except (OSError, ValueError, UnicodeDecodeError):
+        return False
+    if len(lines) != 1 or not lines[0].startswith('gitdir: '):
+        return False
+    target = Path(lines[0][8:].strip())
+    if not target.is_absolute():
+        target = (root / target).resolve()
+    return (target / 'HEAD').is_file()
+
+
 def _scan(root, private_terms, snapshot=None):
     # Bundle closure and asset policy belong to verify_bundle. Only export the
     # exact bytes checked here into its fresh, private working directory.
@@ -265,6 +280,8 @@ def _scan(root, private_terms, snapshot=None):
                 pending.extend(path.iterdir())
             elif not stat.S_ISREG(info.st_mode) or path == root:
                 found.add('invalid_entry')
+            elif not bundle and _is_git_worktree_pointer(path, info, root):
+                continue
             else:
                 count += 1
                 raw = _read_regular(path, info)

@@ -11,6 +11,9 @@ import math
 import numpy as np
 
 REFLECT_Z = np.diag([1., 1., -1.])
+# UE5 left-handed Z-up (+X forward, +Y right, +Z up) -> IR right-handed Y-up (+X right, +Y up, -Z forward).
+BASIS_UE5 = np.array([[0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [-1.0, 0.0, 0.0]], dtype=float)
+UE_CM_TO_M = 0.01
 
 
 def change_basis(value, basis=REFLECT_Z):
@@ -86,6 +89,56 @@ def quaternion_in_basis(q, basis=REFLECT_Z):
     # Rotation axes are axial vectors. Reflections flip their handedness.
     x, y, z, w = unit(q)
     return np.r_[np.linalg.det(basis)*change_basis([x, y, z], basis), w]
+
+
+def ue_cm_to_ir_m(vec_cm):
+    """Convert a UE5 centimetre position or linear velocity to IR metres."""
+    return change_basis(vec_cm, BASIS_UE5) * UE_CM_TO_M
+
+
+def ue_dir_to_ir(vec):
+    """Convert a UE5 direction vector to the IR right-handed Y-up frame."""
+    return change_basis(vec, BASIS_UE5)
+
+
+def ue_quat_to_ir(q_xyzw):
+    """Convert a UE5 xyzw quaternion to the IR frame, preserving matrix similarity."""
+    return quaternion_in_basis(q_xyzw, BASIS_UE5)
+
+
+def ue_angular_to_ir(w_rad):
+    """Convert a UE5 angular velocity (rad/s) to the IR frame with axial reflection."""
+    return angular_in_basis(w_rad, BASIS_UE5)
+
+
+def ue_mesh_triangle_winding(indices):
+    """Flip triangle winding (a, b, c) -> (a, c, b) to compensate for det(BASIS_UE5) == -1."""
+    items = list(indices)
+    if not items:
+        return []
+    first = items[0]
+    if isinstance(first, (tuple, list, np.ndarray)):
+        result = []
+        for tri in items:
+            if len(tri) != 3:
+                raise ValueError('Expected 3 indices per triangle')
+            a, b, c = tri
+            result.append((a, c, b))
+        return result
+    if len(items) % 3 != 0:
+        raise ValueError('Flat triangle index buffer length must be a multiple of 3')
+    flipped = []
+    for i in range(0, len(items), 3):
+        flipped.extend((items[i], items[i + 2], items[i + 1]))
+    return flipped
+
+
+def ue_uv_to_ir(u, v):
+    """Flip UE5 top-left V coordinate into OBJ/IR bottom-left V space: (u, 1 - v)."""
+    uf, vf = float(u), float(v)
+    if not (math.isfinite(uf) and math.isfinite(vf)):
+        raise ValueError('Non-finite UV coordinate')
+    return (uf, 1.0 - vf)
 
 
 def quat_matrix(q):
