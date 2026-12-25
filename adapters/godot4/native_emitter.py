@@ -232,12 +232,26 @@ def _shape(scene, sh, p, note):
     p.update(emission_shape=0, emission_shape_offset=_v(sh.get('offset_m', ZERO)),
              direction=_v(rotation @ [0, 0, forward]), spread=0)
     if kind == 'point':
+        if sh.get('launch_dir') is not None:
+            ld = np.asarray(sh['launch_dir'], float)
+            ln = float(np.linalg.norm(ld))
+            if ln > 1e-8:
+                p['direction'] = _v(rotation @ (ld / ln))
+        if sh.get('launch_spread_deg') is not None:
+            p['spread'] = float(sh['launch_spread_deg'])
         return
     if kind in ('box', 'edge'):
         half = np.array(sh.get('box_size_m', [1]*3)) / 2 if kind == 'box' else [radius, 0, 0]
         p.update(emission_shape=3, emission_box_extents=_v(abs(rotation) @ half))
         if kind == 'edge':
             p['direction'] = _v(rotation @ [0, 1, 0])
+        if sh.get('launch_dir') is not None:
+            ld = np.asarray(sh['launch_dir'], float)
+            ln = float(np.linalg.norm(ld))
+            if ln > 1e-8:
+                p['direction'] = _v(rotation @ (ld / ln))
+        if sh.get('launch_spread_deg') is not None:
+            p['spread'] = float(sh['launch_spread_deg'])
         if any(sh.get('rotation_deg', ZERO)):
             note('Rotated box or edge uses its local bounding box for spawning')
     else:
@@ -245,7 +259,8 @@ def _shape(scene, sh, p, note):
         # randomization. A separate 180-degree cone loses this correlation.
         n = 256
         rng = np.random.default_rng(0)
-        phi = np.arange(n) * math.radians(sh['arc_deg']) / n
+        phase_rad = math.radians(float(sh.get('phase', 0.0)))
+        phi = phase_rad + np.arange(n) * math.radians(sh['arc_deg']) / n
         xy = np.stack([np.cos(phi), np.sin(phi), np.zeros(n)], axis=1)
         inner = 1 - sh.get('radius_thickness', 0)
         if kind in ('sphere', 'hemisphere'):
@@ -257,9 +272,28 @@ def _shape(scene, sh, p, note):
             a = math.radians(sh['angle_deg']) if kind == 'cone' else math.pi / 2
             normals = xy * math.sin(a) + [0, 0, forward * math.cos(a)]
             points = xy * radius * np.sqrt(rng.uniform(inner**2, 1, n))[:, None]
+            tb = float(sh.get('tangential_bias', 0.0))
+            if kind == 'circle' and abs(tb) > 1e-5:
+                tangents = np.stack([-np.sin(phi), np.cos(phi), np.zeros(n)], axis=1)
+                radial_w = max(0.0, 1.0 - abs(tb))
+                normals = normals * radial_w + tangents * tb
+        launch_dir = sh.get('launch_dir')
+        if launch_dir is not None:
+            ld = np.asarray(launch_dir, float)
+            ln = float(np.linalg.norm(ld))
+            if ln > 1e-8:
+                ld_local = rotation.T @ (ld / ln)
+                if kind == 'circle':
+                    normals = normals * 0.45 + ld_local[None, :] * 0.55
+                else:
+                    normals = normals * 0.35 + ld_local[None, :] * 0.65
+        norms_len = np.linalg.norm(normals, axis=1, keepdims=True)
+        normals = np.where(norms_len > 1e-8, normals / np.maximum(norms_len, 1e-8), np.array([[0.0, 0.0, float(forward)]]))
         p.update(emission_shape=5, direction=_v([0, 0, 1]), emission_point_count=n,
                  emission_point_texture=scene.points(points @ rotation.T),
                  emission_normal_texture=scene.points(normals @ rotation.T))
+        if sh.get('launch_spread_deg') is not None:
+            p['spread'] = float(sh['launch_spread_deg'])
         note(f'{kind} samples 256 directed spawn points with native random selection')
     if sh['mode'] != 'random' or 'speed_curve' in sh:
         note('Phase, spacing and traversal speed use random native spawn order')
@@ -302,10 +336,11 @@ def _motion(scene, layer, rotation, local, p, note):
     if strength or 'noise' in curves:
         noise = curves.get('noise', _constant(strength))
         peak = max(max(abs(v) for _, v in noise), 1e-6)
+        infl = float(m.get('noise_influence', 1.0))
         p.update(turbulence_enabled=True, turbulence_noise_strength=peak,
                  turbulence_noise_scale=m.get('noise_frequency', 1),
                  turbulence_noise_speed=_v([m.get('noise_scroll', 0)]*3), turbulence_noise_speed_random=0,
-                 turbulence_influence_min=1, turbulence_influence_max=1,
+                 turbulence_influence_min=infl, turbulence_influence_max=infl,
                  turbulence_influence_over_life=scene.texture([(t, abs(v)/peak) for t, v in noise]))
         note('Noise uses isotropic Godot turbulence with peak axis strength')
     initial = layer['initial_euler_deg']
@@ -317,7 +352,9 @@ def _motion(scene, layer, rotation, local, p, note):
             p['rotation_velocity_3d_min'] = p['rotation_velocity_3d_max'] = _v([1]*3)
             p['rotation_velocity_3d_curve'] = scene.xyz([list(zip(times, col)) for col in angular.T])
     else:
-        p['angle_min'] = p['angle_max'] = initial[2]
+        angle_rand = float(layer['shape'].get('angle_random_deg', 0.0))
+        p['angle_min'] = initial[2] - angle_rand * 0.5
+        p['angle_max'] = initial[2] + angle_rand * 0.5
         if any(initial[:2]) or np.any(abs(angular[:, :2]) > 1e-7):
             note('Billboard spin uses the Z component only')
         if 'angular_z' in curves:
@@ -355,7 +392,10 @@ def _process(scene, layer, rotation, local, link, note):
         note('Velocity stretch uses a bounded speed ramp multiplied by current size')
     book = a['material'].get('flipbook')
     if book:
-        p.update(anim_offset_min=1, anim_offset_max=1, anim_offset_curve=scene.texture(book['frame']))
+        if float(book.get('cycles', 1.0)) <= 1e-5:
+            p.update(anim_offset_min=0.0, anim_offset_max=1.0)
+        else:
+            p.update(anim_offset_min=1, anim_offset_max=1, anim_offset_curve=scene.texture(book['frame']))
     if link:
         mode, when = EVENT[link['event']]
         p.update(sub_emitter_mode=mode, sub_emitter_keep_velocity=link.get('inherit_velocity', False))
@@ -485,7 +525,20 @@ def _draw_uberfx(scene, layer, note):
         multiply_output=1.0 if blend == 'multiply' else 0.0,
         atlas=_v(mat.get('atlas', [1, 1])),
         flipbook_enabled=1.0 if 'flipbook' in mat else 0.0,
+        core_hot_boost=number('core_hot_boost', 0.0),
+        core_power=number('core_power', 2.4),
+        arc_sweep_enabled=number('arc_sweep_enabled', 0.0),
+        arc_head_speed=number('arc_head_speed', 3.2),
+        arc_tail_start=number('arc_tail_start', 0.14),
+        arc_tail_speed=number('arc_tail_speed', 1.15),
+        arc_softness=number('arc_softness', 0.14),
+        arc_radial_boost=number('arc_radial_boost', 0.0),
     )
+    if isinstance(params_raw.get('outer_tint_color'), (list, tuple)) and len(params_raw['outer_tint_color']) >= 3:
+        ot = list(params_raw['outer_tint_color'])
+        if len(ot) == 3:
+            ot.append(1.0)
+        params['outer_tint_color'] = f'Color({_values(ot[:4])})'
     if 'flipbook' in mat:
         params.update(cycles=mat['flipbook']['cycles'], start_frame=mat['flipbook']['start'])
     if 'uv_scroll' in mat and not any(params_raw.get('scroll_speed') or (0.0, 0.0)):
@@ -748,6 +801,11 @@ def _draw_refract(scene, layer, note, priority):
         texture_premultiplied=1.0 if mat.get('texture_premultiplied', False) else 0.0,
         atlas=_v(mat.get('atlas', [1, 1])),
         flipbook_enabled=1.0 if 'flipbook' in mat else 0.0,
+        arc_sweep_enabled=number('arc_sweep_enabled', 0.0),
+        arc_head_speed=number('arc_head_speed', 3.2),
+        arc_tail_start=number('arc_tail_start', 0.14),
+        arc_tail_speed=number('arc_tail_speed', 1.15),
+        arc_softness=number('arc_softness', 0.14),
     )
     if 'flipbook' in mat:
         params.update(cycles=mat['flipbook']['cycles'], start_frame=mat['flipbook']['start'])

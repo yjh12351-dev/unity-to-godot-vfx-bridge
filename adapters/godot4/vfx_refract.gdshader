@@ -41,6 +41,11 @@ uniform float dissolve_dynamic = 0.0;
 uniform float custom_data_dissolve = 0.0;
 uniform float dissolve_fade_start = 0.0;
 uniform float dissolve_fade_end = 1.0;
+uniform float arc_sweep_enabled = 0.0;
+uniform float arc_head_speed = 3.2;
+uniform float arc_tail_start = 0.14;
+uniform float arc_tail_speed = 1.15;
+uniform float arc_softness = 0.14;
 
 uniform int refract_mode : hint_enum("Radial", "Directional", "Flow", "Glitch", "Glass") = 0;
 uniform float refract_strength : hint_range(0.0, 0.5) = 0.05;
@@ -197,6 +202,15 @@ void fragment() {
 
     float life_fade = clamp(COLOR.a, 0.0, 1.0);
     float shape_signal = vfx_safe_pow(clamp(base_alpha * override_alpha, 0.0, 1.0), 0.75);
+    if (arc_sweep_enabled > 0.5) {
+        float sweep_t = life_progress >= 0.0 ? clamp(life_progress, 0.0, 1.0) : particle_life;
+        float head_pos = clamp(sweep_t * arc_head_speed, 0.0, 1.35);
+        float tail_pos = clamp((sweep_t - arc_tail_start) * arc_tail_speed, -0.35, 1.25);
+        float soft = max(arc_softness, 0.02);
+        float head_mask = 1.0 - smoothstep(head_pos - soft * 0.55, head_pos + soft * 0.25, UV.x);
+        float tail_mask = smoothstep(tail_pos - soft, tail_pos + soft, UV.x + (detail_field - 0.5) * 0.24);
+        shape_signal *= clamp(head_mask * tail_mask, 0.0, 1.0);
+    }
     float mask = clamp(shape_signal * life_fade * opacity * dissolve_mask, 0.0, 1.0);
     if (billboard_radial_feather > 0.0) {
         float radial = length(UV - vec2(0.5)) * 2.0;

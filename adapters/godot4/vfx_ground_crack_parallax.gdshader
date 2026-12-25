@@ -190,7 +190,9 @@ void fragment() {
 
         vec3 surface_rgb = mix(vec3(0.05, 0.04, 0.04), COLOR.rgb * 0.45, fine_crack);
         surface_rgb *= (1.0 - cavity_darken * cavity_mask * 0.85);
-        vec3 glow_rgb = COLOR.rgb * trench_glow * trench_glow_intensity;
+        float core_hot = vfx_safe_pow(trench_glow, 2.8);
+        vec3 trench_col = mix(COLOR.rgb, vec3(1.0, 0.94, 0.82) * max(COLOR.r, max(COLOR.g, COLOR.b)), core_hot * 0.55);
+        vec3 glow_rgb = trench_col * trench_glow * trench_glow_intensity;
         rgb = (surface_rgb + glow_rgb) * intensity;
         base_alpha = clamp(max(max(fine_crack, cavity_mask * 0.9), trench_glow) * surface_sample.a, 0.0, 1.0);
     } else {

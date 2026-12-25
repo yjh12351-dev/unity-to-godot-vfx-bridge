@@ -40,6 +40,15 @@ uniform float dissolve_fade_start = 0.0;
 uniform float dissolve_fade_end = 1.0;
 uniform float dissolve_edge_gain = 1.35;
 uniform vec4 dissolve_edge_color : source_color = vec4(1.0, 0.92, 0.65, 1.0);
+uniform float core_hot_boost = 0.0;
+uniform float core_power = 2.4;
+uniform vec4 outer_tint_color : source_color = vec4(1.0, 1.0, 1.0, 0.0);
+uniform float arc_sweep_enabled = 0.0;
+uniform float arc_head_speed = 3.2;
+uniform float arc_tail_start = 0.14;
+uniform float arc_tail_speed = 1.15;
+uniform float arc_softness = 0.14;
+uniform float arc_radial_boost = 0.0;
 
 uniform float opacity = 1.0;
 uniform float intensity = 1.0;
@@ -161,7 +170,8 @@ void fragment() {
 
     if (flipbook_enabled > 0.5 && atlas.x * atlas.y > 1.0) {
         float frames = max(atlas.x * atlas.y, 1.0);
-        float frame = floor(fract(start_frame + cycles * particle_phase) * frames);
+        float phase_u = cycles > 0.0001 ? (start_frame + cycles * particle_phase) : (start_frame + particle_phase);
+        float frame = floor(fract(phase_u) * frames);
         base_uv = vfx_flipbook_uv(clamp(UV, vec2(0.003), vec2(0.997)), frame, atlas);
     }
 
@@ -197,6 +207,27 @@ void fragment() {
     }
 
     float base_alpha = vfx_luma_mask(base_sample, straight_white_alpha);
+    float arc_mask = 1.0;
+    float arc_head_hot = 0.0;
+    if (arc_sweep_enabled > 0.5) {
+        float sweep_t = life_progress >= 0.0 ? clamp(life_progress, 0.0, 1.0) : particle_life;
+        float head_pos = clamp(sweep_t * arc_head_speed, 0.0, 1.35);
+        float tail_pos = clamp((sweep_t - arc_tail_start) * arc_tail_speed, -0.35, 1.25);
+        float soft = max(arc_softness, 0.02);
+        float head_mask = 1.0 - smoothstep(head_pos - soft * 0.55, head_pos + soft * 0.25, UV.x);
+        float tail_noise = (detail_field - 0.5) * 0.26;
+        float tail_mask = smoothstep(tail_pos - soft, tail_pos + soft, UV.x + tail_noise);
+        float seam_taper = smoothstep(0.0, 0.07, UV.x) * (1.0 - smoothstep(0.91, 1.0, UV.x));
+        arc_mask = clamp(head_mask * tail_mask * seam_taper, 0.0, 1.0);
+        arc_head_hot = exp(-pow((UV.x - clamp(head_pos - soft * 0.35, 0.0, 1.0)) / max(soft * 1.4, 0.04), 2.0)) * arc_mask;
+        if (arc_radial_boost > 0.001) {
+            float outer_rim = vfx_safe_pow(clamp(UV.y, 0.0, 1.0), 6.0);
+            float blade_body = smoothstep(0.14, 0.92, UV.y) * (0.25 + 0.75 * detail_field);
+            float synth_blade = clamp(max(outer_rim * 0.92, blade_body * 0.62), 0.0, 1.0);
+            base_alpha = clamp(max(base_alpha, synth_blade * arc_radial_boost), 0.0, 1.0);
+        }
+        base_alpha *= arc_mask;
+    }
     float override_alpha = 1.0;
     if (alpha_override_enabled > 0.5) {
         override_alpha = vfx_channel(texture(alpha_override_texture, alpha_uv), alpha_override_channel);
@@ -208,6 +239,22 @@ void fragment() {
     }
 
     vec3 rgb = base_sample.rgb * COLOR.rgb + edge_rgb;
+    if (core_hot_boost > 0.001) {
+        float peak_ch = max(COLOR.r, max(COLOR.g, COLOR.b));
+        float tex_luma = dot(base_sample.rgb, vec3(0.299, 0.587, 0.114));
+        float energy_field = clamp(max(tex_luma, base_alpha * 0.92) * dissolve_mask, 0.0, 1.0);
+        float core_mask = clamp(vfx_safe_pow(energy_field, max(core_power, 0.5)) + arc_head_hot * 0.35, 0.0, 1.0);
+        vec3 tinted_col = outer_tint_color.a > 0.001
+            ? mix(COLOR.rgb, outer_tint_color.rgb * max(peak_ch, 1.0), outer_tint_color.a * (1.0 - core_mask))
+            : COLOR.rgb;
+        vec3 base_energy = max(base_sample.rgb, vec3(base_alpha * 0.75 * step(0.001, arc_radial_boost)));
+        vec3 body_rgb = base_energy * tinted_col;
+        vec3 hot_core = vec3(1.0, 0.97, 0.93) * max(peak_ch * 1.15, 1.4);
+        rgb = mix(body_rgb, hot_core, clamp(core_mask * core_hot_boost, 0.0, 0.90)) + edge_rgb;
+    } else if (arc_radial_boost > 0.001) {
+        vec3 base_energy = max(base_sample.rgb, vec3(base_alpha * 0.75));
+        rgb = base_energy * COLOR.rgb + edge_rgb;
+    }
     if (texture_premultiplied > 0.5) {
         rgb /= max(base_sample.a, 0.00001);
     }

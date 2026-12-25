@@ -31,7 +31,7 @@
       "linear_mps":{"$ref":"#/$defs/v3"},"radial_mps":{"type":"number"},"orbital_rad_s":{"$ref":"#/$defs/v3"},"orbital_offset_m":{"$ref":"#/$defs/v3"},
       "velocity_space":{"enum":["local","world"]},"limit_mps":{"$ref":"#/$defs/unsigned"},"dampen":{"$ref":"#/$defs/unit"},"drag":{"$ref":"#/$defs/unsigned"},
       "force_mps2":{"$ref":"#/$defs/v3"},"force_space":{"enum":["local","world"]},"gravity_modifier":{"type":"number"},"angular_rad_s":{"$ref":"#/$defs/v3"},
-      "noise_strength":{"$ref":"#/$defs/v3"},"noise_frequency":{"$ref":"#/$defs/unsigned"},"noise_scroll":{"type":"number"},
+      "noise_strength":{"$ref":"#/$defs/v3"},"noise_frequency":{"$ref":"#/$defs/unsigned"},"noise_scroll":{"type":"number"},"noise_influence":{"$ref":"#/$defs/unit"},
       "curves":{"type":"object","propertyNames":{"enum":["linear_x","linear_y","linear_z","radial","orbital_x","orbital_y","orbital_z","force_x","force_y","force_z","angular_x","angular_y","angular_z","limit","gravity","noise"]},"additionalProperties":{"$ref":"#/$defs/curve"}}
     }},
     "unit":{"type":"number","minimum":0,"maximum":1},
@@ -99,7 +99,11 @@
           "mode":{"enum":["random","loop","ping_pong","burst_spread"]},"cycles_per_s":{"type":"number"},
           "spread":{"$ref":"#/$defs/unit"},"align_to_direction":{"type":"boolean"},
           "arc_deg":{"type":"number","minimum":0,"maximum":360},"angle_deg":{"type":"number","minimum":0,"maximum":90},
-          "forward_z":{"enum":[-1,1],"default":1},"mesh":{"$ref":"#/$defs/id"},"phase":{"type":"number"},"speed_curve":{"$ref":"#/$defs/curve"}}},
+          "forward_z":{"enum":[-1,1],"default":1},"mesh":{"$ref":"#/$defs/id"},"phase":{"type":"number"},"speed_curve":{"$ref":"#/$defs/curve"},
+          "tangential_bias":{"type":"number","minimum":-1,"maximum":1},
+          "launch_dir":{"$ref":"#/$defs/v3"},
+          "launch_spread_deg":{"type":"number","minimum":0,"maximum":180},
+          "angle_random_deg":{"type":"number","minimum":0,"maximum":360}}},
         "emission":{"type":"object","additionalProperties":false,"required":["start_s","span_s","count","lifetime_s","speed_mps"],"properties":{
           "start_s":{"$ref":"#/$defs/unsigned"},"span_s":{"$ref":"#/$defs/unsigned"},"count":{"type":"integer","minimum":1,"maximum":50000},
           "simulation_space":{"enum":["local","world"]},"speed_min_mps":{"type":"number"},"lifetime_min_s":{"$ref":"#/$defs/positive"},"duration_s":{"$ref":"#/$defs/positive"},
