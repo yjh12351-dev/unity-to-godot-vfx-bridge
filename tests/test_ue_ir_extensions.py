@@ -229,6 +229,69 @@ class SchemaAndValidationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate(blocked_ir, root, require_complete=True)
 
+    def test_parallax_decal_and_ribbon_validation_and_mutual_exclusion(self):
+        valid_parallax = make_ir(
+            source=self._ue_source(),
+            layers=[
+                make_layer(
+                    appearance={
+                        "color_linear": [2.0, 1.0, 0.3],
+                        "opacity": [[0.0, 1.0], [1.0, 0.0]],
+                        "size": [[0.0, 1.0], [1.0, 1.0]],
+                        "size_m": [2.0, 2.0],
+                        "material": {
+                            "blend": "alpha",
+                            "pattern": "crack",
+                            "parallax_decal": {
+                                "parallax_depth": 0.08,
+                                "view_push_m": 0.018,
+                                "soft_depth_range_m": 0.04,
+                                "trench_glow_intensity": 2.5,
+                                "cavity_darken": 0.65,
+                                "channel_packed_rgb": True,
+                            },
+                        },
+                    },
+                    renderer={"kind": "billboard", "alignment": "horizontal", "pivot": [0, 0, 0], "priority": 0, "sort_bias_m": 0, "depth_write": False},
+                )
+            ],
+        )
+        self.assertEqual(validate(valid_parallax, require_complete=False, check_files=False), [])
+
+        valid_ribbon = make_ir(
+            source=self._ue_source(),
+            layers=[
+                make_layer(
+                    renderer={
+                        "kind": "ribbon",
+                        "pivot": [0, 0, 0],
+                        "priority": 0,
+                        "sort_bias_m": 0,
+                        "depth_write": False,
+                        "trail": {"lifetime_s": 0.3, "sections": 8, "section_length_m": 0.2, "width_m": 0.25, "shape": "tube"},
+                    }
+                )
+            ],
+        )
+        self.assertEqual(validate(valid_ribbon, require_complete=False, check_files=False), [])
+
+        # Mutual exclusion: refraction + parallax_decal on the same material must be rejected.
+        both = json.loads(json.dumps(valid_parallax))
+        both["layers"][0]["appearance"]["material"]["refraction"] = {"mode": "radial", "strength": 0.05}
+        with self.assertRaises(ValueError):
+            validate(both, require_complete=False, check_files=False)
+
+        # Out-of-range parallax_decal and trail parameters rejected.
+        bad_depth = json.loads(json.dumps(valid_parallax))
+        bad_depth["layers"][0]["appearance"]["material"]["parallax_decal"]["parallax_depth"] = 0.8
+        with self.assertRaises(jsonschema.ValidationError):
+            validate(bad_depth, require_complete=False, check_files=False)
+
+        bad_sections = json.loads(json.dumps(valid_ribbon))
+        bad_sections["layers"][0]["renderer"]["trail"]["sections"] = 1
+        with self.assertRaises(jsonschema.ValidationError):
+            validate(bad_sections, require_complete=False, check_files=False)
+
 
 class ShaderAndScriptHygieneTests(unittest.TestCase):
     def test_refract_shader_fixes_all_forward_plus_defects_and_has_no_dead_uniforms(self):
@@ -260,6 +323,28 @@ class ShaderAndScriptHygieneTests(unittest.TestCase):
         self.assertIn("vfx_post_process_listeners", text)
         for forbidden in ("Camera3D", "CanvasLayer", "WorldEnvironment"):
             self.assertNotIn(forbidden, text)
+
+    def test_parallax_ground_crack_shader_hygiene_and_zero_dead_uniforms(self):
+        text = (ROOT / "adapters/godot4/vfx_ground_crack_parallax.gdshader").read_text("utf8")
+        self.assertIn("hint_depth_texture", text)
+        self.assertIn("view_push_m", text)
+        self.assertIn("parallax_depth", text)
+        self.assertIn("uv_trench", text)
+        self.assertIn("raw_depth > 0.00001", text)
+        self.assertIn("channel_packed_rgb", text)
+        self.assertIn("trench_glow_intensity", text)
+        self.assertIn("cavity_darken", text)
+
+        body_without_helper = re.sub(
+            r"float vfx_safe_pow\([^)]*\)\s*\{[^}]*\}", "", text, flags=re.S
+        )
+        self.assertIsNone(re.search(r"\bpow\s*\(", body_without_helper))
+
+        uniforms = re.findall(r"^\s*uniform\s+\w+\s+([A-Za-z_][A-Za-z0-9_]*)", text, re.M)
+        self.assertGreaterEqual(len(uniforms), 25)
+        body = text.split("void vertex()", 1)[1]
+        for name in uniforms:
+            self.assertRegex(body, rf"\b{re.escape(name)}\b", f"Unused uniform: {name}")
 
 
 class NativeEmitterV11Tests(unittest.TestCase):
@@ -371,6 +456,40 @@ class NativeEmitterV11Tests(unittest.TestCase):
             aabb_col = [float(x) for x in _visibility_aabb(with_col).split("(", 1)[1].rstrip(")").split(", ")]
             self.assertGreater(aabb_col[4], aabb_base[4] + 10.0)
 
+    def test_parallax_decal_priority_and_ribbon_trail_dual_modes(self):
+        with tempfile.TemporaryDirectory(prefix="ue_p1_") as tmp:
+            root = Path(tmp)
+            single = root / "single"
+            info_single = build_ue_case("FullSpectrum_UE_CC0", single)
+            text_single = info_single["scene_path"].read_text("utf8")
+            self.assertIn('path="vfx_ground_crack_parallax_0_srgb.gdshader"', text_single)
+            self.assertIn("shader_parameter/parallax_depth = 0.08", text_single)
+            self.assertIn("shader_parameter/view_push_m = 0.018", text_single)
+            self.assertIn("trail_enabled = true", text_single)
+            self.assertIn("trail_lifetime = 0.35", text_single)
+            self.assertIn('[sub_resource type="RibbonTrailMesh"', text_single)
+            self.assertIn('[sub_resource type="TubeTrailMesh"', text_single)
+
+            # Verify render priority order: GroundCrack (<= -3) < RefractRing (-2) < GlowCore (1).
+            priorities = [int(m) for m in re.findall(r"render_priority = (-?\d+)", text_single)]
+            self.assertLessEqual(priorities[0], -3)
+            self.assertEqual(priorities[1], -2)
+            self.assertLess(priorities[0], priorities[1])
+            self.assertGreater(priorities[-1], priorities[1])
+
+            shared = root / "shared"
+            info_shared = build_ue_case(
+                "FullSpectrum_UE_CC0",
+                shared,
+                scene_rel_path="effects/P1/FullSpectrum.tscn",
+                resource_prefix="res://",
+                shader_dir="shaders",
+            )
+            text_shared = info_shared["scene_path"].read_text("utf8")
+            self.assertIn('path="res://shaders/vfx_ground_crack_parallax_0_srgb.gdshader"', text_shared)
+            self.assertIn('path="res://shaders/vfx_refract_0_srgb.gdshader"', text_shared)
+            self.assertTrue((shared / "shaders/vfx_ground_crack_parallax_0_srgb.gdshader").is_file())
+
     @unittest.skipUnless(os.environ.get("GODOT_BIN"), "Set GODOT_BIN for headless Godot v1.1 smoke checks")
     def test_godot_headless_loads_ue_cc0_cases_in_both_modes(self):
         with tempfile.TemporaryDirectory(prefix="ue_godot_smoke_") as tmp:
@@ -450,12 +569,47 @@ func _check_bounce(scene_path: String) -> void:
     listener.queue_free()
     inst.queue_free()
 
+func _check_full_spectrum(scene_path: String) -> void:
+    var packed = load(scene_path)
+    assert(packed is PackedScene, "Failed to load " + scene_path)
+    var inst = packed.instantiate()
+    root.add_child(inst)
+    var crack = inst.get_node("GroundCrack")
+    var ring = inst.get_node("RefractRing")
+    var ribbon = inst.get_node("ArcRibbon")
+    var tube = inst.get_node("TubeSparkTrail")
+    var sparks = inst.get_node("BounceSparks")
+    var core = inst.get_node("GlowCore")
+    var cue_node = inst.get_node("CompanionCueEmitter")
+    assert(crack is GPUParticles3D and crack.material_override is ShaderMaterial)
+    assert(crack.material_override.render_priority <= -3)
+    assert(ring.material_override.render_priority <= -2)
+    assert(crack.material_override.render_priority < ring.material_override.render_priority)
+    assert(core.material_override.render_priority > ring.material_override.render_priority)
+    assert(crack.material_override.shader.get_shader_uniform_list().size() >= 25)
+    assert(ribbon is GPUParticles3D and ribbon.trail_enabled and is_equal_approx(ribbon.trail_lifetime, 0.35))
+    assert(ribbon.draw_pass_1 is RibbonTrailMesh and ribbon.draw_pass_1.sections == 10 and ribbon.draw_pass_1.material != null)
+    assert(tube is GPUParticles3D and tube.trail_enabled and tube.draw_pass_1 is TubeTrailMesh and tube.draw_pass_1.sections == 6)
+    assert(sparks.process_material.collision_mode == ParticleProcessMaterial.COLLISION_RIGID)
+    assert(cue_node != null and cue_node.is_inside_tree())
+    var listener := CueListener.new()
+    listener.add_to_group("vfx_post_process_listeners")
+    root.add_child(listener)
+    cue_node.start_cues()
+    cue_node._process(0.1875)
+    await process_frame
+    assert(listener.received.size() >= 1)
+    listener.queue_free()
+    inst.queue_free()
+
 func _initialize() -> void:
     await process_frame
     _check_shock("res://bundles/ShockRefract_UE_CC0/effect.tscn")
     _check_shock("res://effects/UE_CC0/ShockRefract_UE_CC0.tscn")
     await _check_bounce("res://bundles/SparkBounce_UE_CC0/effect.tscn")
     await _check_bounce("res://effects/UE_CC0/SparkBounce_UE_CC0.tscn")
+    await _check_full_spectrum("res://bundles/FullSpectrum_UE_CC0/effect.tscn")
+    await _check_full_spectrum("res://effects/UE_CC0/FullSpectrum_UE_CC0.tscn")
     print("UE_V11_GODOT_SMOKE_OK")
     quit()
 ''',

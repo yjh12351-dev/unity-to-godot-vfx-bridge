@@ -213,6 +213,9 @@ def _visibility_aabb(layer):
     distance = speed * lifetime + .5 * acceleration * lifetime * lifetime
     if collision is not None and collision['mode'] == 'rigid':
         distance *= 1.0 + 0.5 * float(collision.get('bounce', 0.0))
+    if _is_trail_layer(layer['renderer']):
+        _, sections, section_length, trail_width, _ = _trail_settings(layer)
+        distance += sections * section_length + trail_width
     extent += distance
     extent *= max(abs(value) for value in layer.get('scale', [1, 1, 1]))
     extent = np.maximum(extent + .01, .01)
@@ -373,37 +376,64 @@ def _process(scene, layer, rotation, local, link, note):
     return scene.sub('ParticleProcessMaterial', **p)
 
 
+def _is_trail_layer(renderer):
+    return renderer['kind'] == 'ribbon' or 'trail' in renderer
+
+
+def _trail_settings(layer):
+    r = layer['renderer']
+    trail = r.get('trail') or {}
+    lifetime = float(trail.get('lifetime_s', min(0.3, layer['emission']['lifetime_s'])))
+    sections = int(trail.get('sections', 8))
+    section_length = float(trail.get('section_length_m', 0.2))
+    width_m = float(trail.get('width_m', layer['appearance']['size_m'][0]))
+    shape = trail.get('shape', 'ribbon')
+    return lifetime, sections, section_length, width_m, shape
+
+
+def _trail_mesh(scene, layer, material_ref):
+    _, sections, section_length, width_m, shape = _trail_settings(layer)
+    if shape == 'tube':
+        return scene.sub('TubeTrailMesh', radius=width_m * 0.5, sections=sections,
+                         section_length=section_length, material=material_ref)
+    return scene.sub('RibbonTrailMesh', size=width_m, sections=sections,
+                     section_length=section_length, material=material_ref)
+
+
 def _draw_uberfx(scene, layer, note):
     a, r = layer['appearance'], layer['renderer']
     mat = normalize_uberfx_material(a['material'])
     width, height = a['size_m']
+    is_trail = _is_trail_layer(r)
     is_mesh = r['kind'] == 'mesh'
-    if not is_mesh:
-        mesh = scene.sub('QuadMesh', size=_v([width, height]))
-    elif 'mesh' in r:
-        from .mesh_asset import export_mesh
-        asset = scene.assets[r['mesh']]
-        uri = 'assets/' + asset['id'] + '.obj'
-        if (asset.get('sha256') and asset['uri'] == 'assets/' + asset['sha256'] + '.obj'):
-            uri = asset['uri']
-        elif uri not in scene.external:
-            source, dest = scene.bundle / asset['uri'], scene.bundle / uri
-            if not source.resolve().is_relative_to(scene.bundle.resolve()) or not dest.resolve().is_relative_to(scene.bundle.resolve()):
-                raise ValueError('Unsafe mesh path')
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            export_mesh(source, dest)
-        mesh = scene.ext('Mesh', uri)
-    else:
-        kind = r['builtin_mesh']
-        mesh = scene.sub({'cube': 'BoxMesh', 'sphere': 'SphereMesh', 'capsule': 'CapsuleMesh',
-                          'cylinder': 'CylinderMesh', 'plane': 'PlaneMesh', 'quad': 'QuadMesh'}[kind])
+    mesh = None
+    if not is_trail:
+        if not is_mesh:
+            mesh = scene.sub('QuadMesh', size=_v([width, height]))
+        elif 'mesh' in r:
+            from .mesh_asset import export_mesh
+            asset = scene.assets[r['mesh']]
+            uri = 'assets/' + asset['id'] + '.obj'
+            if (asset.get('sha256') and asset['uri'] == 'assets/' + asset['sha256'] + '.obj'):
+                uri = asset['uri']
+            elif uri not in scene.external:
+                source, dest = scene.bundle / asset['uri'], scene.bundle / uri
+                if not source.resolve().is_relative_to(scene.bundle.resolve()) or not dest.resolve().is_relative_to(scene.bundle.resolve()):
+                    raise ValueError('Unsafe mesh path')
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                export_mesh(source, dest)
+            mesh = scene.ext('Mesh', uri)
+        else:
+            kind = r['builtin_mesh']
+            mesh = scene.sub({'cube': 'BoxMesh', 'sphere': 'SphereMesh', 'capsule': 'CapsuleMesh',
+                              'cylinder': 'CylinderMesh', 'plane': 'PlaneMesh', 'quad': 'QuadMesh'}[kind])
 
     blend = mat['blend']
     depth = 'depth_draw_always' if r['depth_write'] else 'depth_draw_never'
     shader = (HERE / 'vfx_uberfxsg.gdshader').read_text('utf8')
     shader = shader.replace('blend_mix', BLEND[blend]).replace('depth_draw_never', depth)
-    align = 'local' if is_mesh else r.get('alignment', 'view')
-    if not is_mesh and (r['kind'] == 'stretched' or layer['shape']['align_to_direction']):
+    align = 'local' if (is_mesh or is_trail) else r.get('alignment', 'view')
+    if not is_mesh and not is_trail and (r['kind'] == 'stretched' or layer['shape']['align_to_direction']):
         align = 'velocity'
     params_raw = mat.get('parameters') if isinstance(mat.get('parameters'), dict) else {}
 
@@ -485,6 +515,8 @@ def _draw_uberfx(scene, layer, note):
         params['distortion_strength'] = 0.0
     material = scene.sub('ShaderMaterial', render_priority=priority, shader=scene.ext('Shader', filename, shader),
                          **{'shader_parameter/' + k: v for k, v in params.items()})
+    if is_trail:
+        mesh = _trail_mesh(scene, layer, material)
     return mesh, material
 
 
@@ -533,19 +565,136 @@ def _refraction_priorities(order, layers):
     return assigned
 
 
+def _parallax_priorities(order, layers, *, max_priority=-3):
+    entries = []
+    for idx, k in enumerate(order):
+        mat = layers[k]['appearance']['material']
+        if mat.get('parallax_decal'):
+            raw = int(mat.get('render_priority', layers[k]['renderer']['priority']))
+            entries.append((raw, idx, k))
+    entries.sort()
+    assigned = {}
+    prev = None
+    total = len(entries)
+    top = min(-3, int(max_priority))
+    for rank, (raw, _, k) in enumerate(entries):
+        cap = max(-128, top - (total - 1 - rank))
+        prio = max(-128, min(raw, cap))
+        if prev is not None and prio <= prev:
+            prio = min(top, prev + 1)
+        assigned[k] = prio
+        prev = prio
+    return assigned
+
+
+def _draw_parallax_decal(scene, layer, note, priority):
+    a, r = layer['appearance'], layer['renderer']
+    mat = a['material']
+    decal = mat['parallax_decal']
+    width, height = a['size_m']
+    is_trail = _is_trail_layer(r)
+    is_mesh = r['kind'] == 'mesh'
+    mesh = None if is_trail else _mesh_pass(scene, layer)[0]
+
+    depth = 'depth_draw_always' if r['depth_write'] else 'depth_draw_never'
+    shader = (HERE / 'vfx_ground_crack_parallax.gdshader').read_text('utf8')
+    shader = shader.replace('depth_draw_never', depth)
+
+    align = 'local' if (is_mesh or is_trail) else r.get('alignment', 'horizontal')
+    params_raw = mat.get('parameters') if isinstance(mat.get('parameters'), dict) else {}
+
+    def number(name, default=0.0):
+        value = params_raw.get(name, default)
+        return float(value[0] if isinstance(value, (list, tuple)) and value else value)
+
+    def vector(name, default):
+        value = params_raw.get(name, default)
+        if not isinstance(value, (list, tuple)) or len(value) < 2:
+            return _v(default)
+        return _v(value[:2])
+
+    fade = params_raw.get('dissolve_fade_range', (0.0, 1.0))
+    if not isinstance(fade, (list, tuple)) or len(fade) < 2:
+        fade = (0.0, 1.0)
+
+    params = dict(
+        parallax_depth=float(decal['parallax_depth']),
+        view_push_m=float(decal.get('view_push_m', 0.018)),
+        soft_depth_range_m=float(decal.get('soft_depth_range_m', 0.04)),
+        trench_glow_intensity=float(decal.get('trench_glow_intensity', 2.5)),
+        cavity_darken=float(decal.get('cavity_darken', 0.65)),
+        channel_packed_rgb=1.0 if decal.get('channel_packed_rgb', True) else 0.0,
+        alignment=ALIGN[align],
+        lifetime=layer['emission']['lifetime_s'],
+        mesh_size=_v([width, height, width] if is_mesh else [1, 1, 1]),
+        pivot=_v(r['pivot'] if is_mesh else np.array(r['pivot']) * [width, height, 1]),
+        main_uv_tile=vector('main_uv_tile', tuple(mat.get('uv_scale', (1.0, 1.0)))),
+        main_uv_offset=vector('main_uv_offset', tuple(mat.get('uv_offset', (0.0, 0.0)))),
+        scroll_speed=vector('scroll_speed', tuple(mat.get('uv_scroll', (0.0, 0.0)))),
+        detail_uv_tile=vector('detail_uv_tile', (1.0, 1.0)),
+        detail_uv_offset=vector('detail_uv_offset', (0.0, 0.0)),
+        detail_scroll_speed=vector('detail_scroll_speed', (0.0, 0.0)),
+        alpha_override_uv_tile=vector('alpha_override_uv_tile', (1.0, 1.0)),
+        alpha_override_uv_offset=vector('alpha_override_uv_offset', (0.0, 0.0)),
+        alpha_override_scroll_speed=vector('alpha_override_scroll_speed', (0.0, 0.0)),
+        dissolve_amount=number('dissolve_amount', float(mat.get('dissolve', 0.0))),
+        dissolve_softness=number('dissolve_softness', 0.08),
+        dissolve_fade_start=float(fade[0]),
+        dissolve_fade_end=float(fade[1]),
+        dissolve_dynamic=number('dissolve_dynamic', 0.0),
+        custom_data_dissolve=number('custom_data_dissolve', 0.0),
+        dissolve_channel=number('dissolve_channel', 0.0),
+        alpha_override_channel=number('alpha_override_channel', 3.0),
+        detail_noise_enabled=number('detail_noise_enabled', 1.0 if mat.get('detail_noise') else 0.0),
+        alpha_override_enabled=number('alpha_override_enabled', 1.0 if mat.get('alpha_override') else 0.0),
+    )
+
+    encodings = []
+    for slot, uniform, has_srgb in (
+        ('texture', 'main_texture', True),
+        ('detail_noise', 'detail_noise', False),
+        ('alpha_override', 'alpha_override_texture', True),
+    ):
+        asset_id = mat.get(slot)
+        if not asset_id:
+            continue
+        asset = scene.assets[asset_id]
+        params[uniform] = scene.ext('Texture2D', asset['uri'])
+        if has_srgb:
+            encodings.append(asset['encoding'])
+            if asset['encoding'] != 'srgb':
+                shader = shader.replace(f'uniform sampler2D {uniform} : source_color, ',
+                                        f'uniform sampler2D {uniform} : ')
+    if not encodings:
+        encoding = 'srgb'
+    else:
+        encoding = encodings[0] if len(set(encodings)) == 1 else '_'.join(encodings)
+    filename = f'vfx_ground_crack_parallax_{int(r["depth_write"])}_{encoding}.gdshader'
+    raw_priority = int(mat.get('render_priority', r['priority']))
+    if priority != raw_priority:
+        note('Parallax decal render priority adjusted to draw beneath refraction and glow layers')
+    material = scene.sub('ShaderMaterial', render_priority=priority, shader=scene.ext('Shader', filename, shader),
+                         **{'shader_parameter/' + k: v for k, v in params.items()})
+    if is_trail:
+        mesh = _trail_mesh(scene, layer, material)
+    return mesh, material
+
+
 def _draw_refract(scene, layer, note, priority):
     a, r = layer['appearance'], layer['renderer']
     mat = a['material']
     refrac = mat['refraction']
     width, height = a['size_m']
-    mesh, is_mesh = _mesh_pass(scene, layer)
+    is_trail = _is_trail_layer(r)
+    is_mesh = r['kind'] == 'mesh'
+    mesh = None if is_trail else _mesh_pass(scene, layer)[0]
 
     depth = 'depth_draw_always' if r['depth_write'] else 'depth_draw_never'
     shader = (HERE / 'vfx_refract.gdshader').read_text('utf8')
     shader = shader.replace('depth_draw_never', depth)
 
-    align = 'local' if is_mesh else r.get('alignment', 'view')
-    if not is_mesh and (r['kind'] == 'stretched' or layer['shape']['align_to_direction']):
+    align = 'local' if (is_mesh or is_trail) else r.get('alignment', 'view')
+    if not is_mesh and not is_trail and (r['kind'] == 'stretched' or layer['shape']['align_to_direction']):
         align = 'velocity'
     params_raw = mat.get('parameters') if isinstance(mat.get('parameters'), dict) else {}
 
@@ -630,38 +779,45 @@ def _draw_refract(scene, layer, note, priority):
         note('Refraction render priority adjusted to draw before additive glow layers')
     material = scene.sub('ShaderMaterial', render_priority=priority, shader=scene.ext('Shader', filename, shader),
                          **{'shader_parameter/' + k: v for k, v in params.items()})
+    if is_trail:
+        mesh = _trail_mesh(scene, layer, material)
     return mesh, material
 
 
-def _draw(scene, layer, note, refract_priority=None):
+def _draw(scene, layer, note, special_priority=None):
     a, r = layer['appearance'], layer['renderer']
     mat = a['material']
+    if mat.get('parallax_decal'):
+        return _draw_parallax_decal(scene, layer, note, special_priority if special_priority is not None else -3)
     if mat.get('refraction'):
-        return _draw_refract(scene, layer, note, refract_priority if refract_priority is not None else -2)
+        return _draw_refract(scene, layer, note, special_priority if special_priority is not None else -2)
     if is_uberfxsg(mat):
         return _draw_uberfx(scene, layer, note)
     width, height = a['size_m']
+    is_trail = _is_trail_layer(r)
     is_mesh = r['kind'] == 'mesh'
-    if not is_mesh:
-        mesh = scene.sub('QuadMesh', size=_v([width, height]))
-    elif 'mesh' in r:
-        from .mesh_asset import export_mesh
-        asset = scene.assets[r['mesh']]
-        uri = 'assets/' + asset['id'] + '.obj'
-        if (asset.get('sha256') and asset['uri'] == 'assets/' + asset['sha256'] + '.obj'):
-            # The converter has already emitted a geometry-only OBJ; keep its digest path.
-            uri = asset['uri']
-        elif uri not in scene.external:
-            source, dest = scene.bundle / asset['uri'], scene.bundle / uri
-            if not source.resolve().is_relative_to(scene.bundle.resolve()) or not dest.resolve().is_relative_to(scene.bundle.resolve()):
-                raise ValueError('Unsafe mesh path')
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            export_mesh(source, dest)
-        mesh = scene.ext('Mesh', uri)
-    else:
-        kind = r['builtin_mesh']
-        mesh = scene.sub({'cube': 'BoxMesh', 'sphere': 'SphereMesh', 'capsule': 'CapsuleMesh',
-                          'cylinder': 'CylinderMesh', 'plane': 'PlaneMesh', 'quad': 'QuadMesh'}[kind])
+    mesh = None
+    if not is_trail:
+        if not is_mesh:
+            mesh = scene.sub('QuadMesh', size=_v([width, height]))
+        elif 'mesh' in r:
+            from .mesh_asset import export_mesh
+            asset = scene.assets[r['mesh']]
+            uri = 'assets/' + asset['id'] + '.obj'
+            if (asset.get('sha256') and asset['uri'] == 'assets/' + asset['sha256'] + '.obj'):
+                # The converter has already emitted a geometry-only OBJ; keep its digest path.
+                uri = asset['uri']
+            elif uri not in scene.external:
+                source, dest = scene.bundle / asset['uri'], scene.bundle / uri
+                if not source.resolve().is_relative_to(scene.bundle.resolve()) or not dest.resolve().is_relative_to(scene.bundle.resolve()):
+                    raise ValueError('Unsafe mesh path')
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                export_mesh(source, dest)
+            mesh = scene.ext('Mesh', uri)
+        else:
+            kind = r['builtin_mesh']
+            mesh = scene.sub({'cube': 'BoxMesh', 'sphere': 'SphereMesh', 'capsule': 'CapsuleMesh',
+                              'cylinder': 'CylinderMesh', 'plane': 'PlaneMesh', 'quad': 'QuadMesh'}[kind])
     blend = mat['blend']
     depth = 'depth_draw_always' if r['depth_write'] else 'depth_draw_never'
     shader = (HERE / 'vfx_uber.gdshader').read_text('utf8')
@@ -673,8 +829,8 @@ def _draw(scene, layer, note, refract_priority=None):
     elif blend == 'multiply':
         shader = shader.replace('ALBEDO = rgb;', 'ALBEDO = mix(vec3(1.0), rgb, opacity);')
         note('Multiply fades to white with particle opacity')
-    align = 'local' if is_mesh else r.get('alignment', 'view')
-    if not is_mesh and (r['kind'] == 'stretched' or layer['shape']['align_to_direction']):
+    align = 'local' if (is_mesh or is_trail) else r.get('alignment', 'view')
+    if not is_mesh and not is_trail and (r['kind'] == 'stretched' or layer['shape']['align_to_direction']):
         align = 'velocity'
     params = dict(alignment=ALIGN[align], lifetime=layer['emission']['lifetime_s'],
                   mesh_size=_v([width, height, width] if is_mesh else [1]*3),
@@ -701,6 +857,8 @@ def _draw(scene, layer, note, refract_priority=None):
         note('Render priority clamped to Godot range')
     material = scene.sub('ShaderMaterial', render_priority=priority, shader=scene.ext('Shader', filename, shader),
                          **{'shader_parameter/' + k: v for k, v in params.items()})
+    if is_trail:
+        mesh = _trail_mesh(scene, layer, material)
     return mesh, material
 
 
@@ -794,6 +952,8 @@ def emit_native(
         paths[k] = paths[parent] + '/' + k if parent else k
         rotations[k] = rotations.get(parent, np.eye(3)) @ quat_matrix(layer['rotation_xyzw'])
     refract_priorities = _refraction_priorities(order, layers)
+    parallax_cap = min(-3, min(refract_priorities.values(), default=-2) - 1)
+    parallax_priorities = _parallax_priorities(order, layers, max_priority=parallax_cap)
     bundle = Path(bundle)
     bundle.mkdir(parents=True, exist_ok=True)
     scene = _Scene(bundle, ir['resources'], scene_rel_path=scene_rel_path,
@@ -806,19 +966,27 @@ def emit_native(
             result['approximations'].append(dict(layer=k, detail=detail))
         local = e.get('simulation_space', 'local') == 'local'
         link = next(iter(layer['sub_emitters']), None)
+        is_trail = _is_trail_layer(r)
         mapped = ['GPUParticles3D', 'ParticleProcessMaterial', 'GradientTexture1D', 'CurveTexture',
                   'ShaderMaterial', layer['shape']['kind'], r['kind'], material['blend'], 'transform']
-        mapped.extend(key for key in ('texture', 'atlas', 'flipbook', 'uv_scroll', 'dissolve', 'refraction') if key in material)
+        mapped.extend(key for key in ('texture', 'atlas', 'flipbook', 'uv_scroll', 'dissolve', 'refraction', 'parallax_decal') if key in material)
         if 'collision' in layer:
             mapped.append('collision')
         mapped.extend(key for key in layer.get('motion', {}) if key not in ('curves', 'dampen'))
-        if r['kind'] != 'mesh':
+        if is_trail:
+            _, _, _, _, trail_shape = _trail_settings(layer)
+            mapped.append('TubeTrailMesh' if trail_shape == 'tube' else 'RibbonTrailMesh')
+        elif r['kind'] != 'mesh':
             mapped.append('QuadMesh')
         if any(scale != 1 for scale in layer['scale']) and not local:
             note('World simulation uses Godot emitter scale inheritance')
         props = dict(position=_v(layer['origin_m']), quaternion=f'Quaternion({_values(layer["rotation_xyzw"])})',
                      scale=_v(layer['scale']), local_coords=local, use_fixed_seed=True, seed=ir['seed'],
                      cast_shadow=0, sorting_offset=r['sort_bias_m'], visibility_aabb=_visibility_aabb(layer))
+        if is_trail:
+            trail_lifetime, _, _, _, _ = _trail_settings(layer)
+            props['trail_enabled'] = True
+            props['trail_lifetime'] = trail_lifetime
         props.update(_timing(scene, e, k in children, note))
         total_slots += props['amount']
         if total_slots > 50000:
@@ -832,7 +1000,8 @@ def emit_native(
             relative = posixpath.relpath(paths[link['layer']], paths[k])
             props['sub_emitter'] = f'NodePath("{relative}")'
         props['process_material'] = _process(scene, layer, rotations[k], local, link, note)
-        props['draw_pass_1'], props['material_override'] = _draw(scene, layer, note, refract_priorities.get(k))
+        special_prio = parallax_priorities.get(k) if material.get('parallax_decal') else refract_priorities.get(k)
+        props['draw_pass_1'], props['material_override'] = _draw(scene, layer, note, special_prio)
         parent = paths.get(layer.get('parent'), '.')
         scene.nodes.append(_block(f'[node name="{k}" type="GPUParticles3D" parent="{parent}"]', props))
         result['mapped'][k] = mapped

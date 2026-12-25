@@ -33,7 +33,7 @@ IMAGE = re.compile(NATIVE + r'(?:godot/assets/[0-9a-f]{64}|unity/Assets/Bridge/(
                    r'evidence/(?:comparison|godot-strip|'
                    r'(?:godot|unity)/(?:100|300|600|1000|1600|2800|5000)))\.png')
 ASSET = re.compile(
-    r'adapters/godot4/(?:slot_probe|vfx_uber|vfx_uberfxsg|vfx_refract)\.gdshader|' + NATIVE +
+    r'adapters/godot4/(?:slot_probe|vfx_uber|vfx_uberfxsg|vfx_refract|vfx_ground_crack_parallax)\.gdshader|' + NATIVE +
     r'(?:godot/(?:preview\.tscn|slot_probe\.gdshader|vfx_(?:uberfxsg_)?(?:add|alpha)_[01]_srgb\.gdshader)|'
     r'unity/Assets/Bridge/(?:(?:SmokeMaterial\.mat|SparkMaterial\.mat|PulseMaterial\.mat|StreakMaterial\.mat|'
     r'ArcaneDissolveMaterial\.mat|ArcaneMoteMaterial\.mat|ParticlesUnlit\.shader|UberFXSG\.shadergraph)(?:\.meta)?|'

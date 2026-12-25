@@ -70,6 +70,8 @@ def validate(ir, root=None, bindings=None, require_complete=True, *, check_files
             raise ValueError(f'{name}: invalid transform')
         appearance = layer['appearance']
         material = appearance['material']
+        if 'refraction' in material and 'parallax_decal' in material:
+            raise ValueError(f'{name}: refraction and parallax_decal are mutually exclusive')
         if 'refraction' in material:
             refrac = material['refraction']
             if not (0.0 <= refrac['strength'] <= 0.5):
@@ -78,6 +80,18 @@ def validate(ir, root=None, bindings=None, require_complete=True, *, check_files
                 raise ValueError(f'{name}: refraction chromatic_aberration out of range')
             if not (0.0 <= refrac.get('rim_energy', 0.3) <= 10.0):
                 raise ValueError(f'{name}: refraction rim_energy out of range')
+        if 'parallax_decal' in material:
+            decal = material['parallax_decal']
+            if not (0.0 <= decal['parallax_depth'] <= 0.5):
+                raise ValueError(f'{name}: parallax_decal parallax_depth out of range')
+            if not (0.0 <= decal.get('view_push_m', 0.018) <= 0.1):
+                raise ValueError(f'{name}: parallax_decal view_push_m out of range')
+            if not (0.0 <= decal.get('soft_depth_range_m', 0.04) <= 0.5):
+                raise ValueError(f'{name}: parallax_decal soft_depth_range_m out of range')
+            if not (0.0 <= decal.get('trench_glow_intensity', 2.5) <= 20.0):
+                raise ValueError(f'{name}: parallax_decal trench_glow_intensity out of range')
+            if not (0.0 <= decal.get('cavity_darken', 0.65) <= 1.0):
+                raise ValueError(f'{name}: parallax_decal cavity_darken out of range')
         if 'collision' in layer:
             col = layer['collision']
             if not (0.0 <= col['bounce'] <= 1.0 and 0.0 <= col['friction'] <= 1.0):
@@ -130,6 +144,18 @@ def validate(ir, root=None, bindings=None, require_complete=True, *, check_files
             raise ValueError(f'{name}: event needs a collider contract')
         if renderer['kind']=='stretched' and not {'length_scale','velocity_scale_s'} <= renderer.keys():
             raise ValueError(f'{name}: missing stretch settings')
+        if 'trail' in renderer:
+            trail = renderer['trail']
+            if 'lifetime_s' in trail and trail['lifetime_s'] <= 0.0:
+                raise ValueError(f'{name}: trail lifetime_s must be positive')
+            if 'sections' in trail and not (2 <= trail['sections'] <= 128):
+                raise ValueError(f'{name}: trail sections out of range')
+            if 'section_length_m' in trail and trail['section_length_m'] <= 0.0:
+                raise ValueError(f'{name}: trail section_length_m must be positive')
+            if 'width_m' in trail and trail['width_m'] <= 0.0:
+                raise ValueError(f'{name}: trail width_m must be positive')
+        if renderer['kind'] == 'ribbon' and ('mesh' in renderer or 'builtin_mesh' in renderer):
+            raise ValueError(f'{name}: ribbon renderer cannot bind a static mesh')
     for graph in (parents, events):
         try:
             list(TopologicalSorter(graph).static_order())

@@ -51,6 +51,21 @@
       "rim_energy":{"type":"number","minimum":0,"maximum":10.0,"default":0.3},
       "depth_reject":{"type":"boolean","default":true}
     }},
+    "parallax_decal":{"type":"object","additionalProperties":false,"required":["parallax_depth"],"properties":{
+      "parallax_depth":{"type":"number","minimum":0,"maximum":0.5,"default":0.08},
+      "view_push_m":{"type":"number","minimum":0,"maximum":0.1,"default":0.018},
+      "soft_depth_range_m":{"type":"number","minimum":0,"maximum":0.5,"default":0.04},
+      "trench_glow_intensity":{"type":"number","minimum":0,"maximum":20.0,"default":2.5},
+      "cavity_darken":{"type":"number","minimum":0,"maximum":1.0,"default":0.65},
+      "channel_packed_rgb":{"type":"boolean","default":true}
+    }},
+    "trail":{"type":"object","additionalProperties":false,"properties":{
+      "lifetime_s":{"$ref":"#/$defs/positive"},
+      "sections":{"type":"integer","minimum":2,"maximum":128,"default":8},
+      "section_length_m":{"$ref":"#/$defs/positive"},
+      "width_m":{"$ref":"#/$defs/positive"},
+      "shape":{"enum":["ribbon","tube"],"default":"ribbon"}
+    }},
     "collision":{"type":"object","additionalProperties":false,"required":["mode","bounce","friction"],"properties":{
       "mode":{"enum":["rigid","hide_on_contact"]},
       "bounce":{"$ref":"#/$defs/unit"},
@@ -103,11 +118,13 @@
             "blend":{"enum":["add","alpha","premultiplied","multiply"]},"pattern":{"$ref":"#/$defs/id"},
             "texture":{"$ref":"#/$defs/id"},"detail_noise":{"$ref":"#/$defs/id"},"alpha_override":{"$ref":"#/$defs/id"},"flow":{"$ref":"#/$defs/id"},"shader":{"$ref":"#/$defs/id"},"shader_name":{"type":"string"},"render_priority":{"type":"integer"},"straight_white_alpha":{"type":"boolean"},"parameters":{"type":"object","additionalProperties":{"anyOf":[{"type":"number"},{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":4}]}},
             "refraction":{"$ref":"#/$defs/refraction"},
+            "parallax_decal":{"$ref":"#/$defs/parallax_decal"},
             "atlas":{"type":"array","items":{"type":"integer","minimum":1},"minItems":2,"maxItems":2}}}}},
         "renderer":{"type":"object","additionalProperties":false,"required":["kind","pivot","priority","sort_bias_m","depth_write"],"properties":{
-          "kind":{"enum":["billboard","stretched","mesh"]},"pivot":{"$ref":"#/$defs/v3"},"priority":{"type":"integer"},
+          "kind":{"enum":["billboard","stretched","mesh","ribbon"]},"pivot":{"$ref":"#/$defs/v3"},"priority":{"type":"integer"},
           "builtin_mesh":{"enum":["cube","sphere","capsule","cylinder","plane","quad"]},"alignment":{"enum":["view","world","local","facing","velocity","horizontal","vertical"]},
-          "sort_bias_m":{"type":"number"},"depth_write":{"type":"boolean"},"length_scale":{"$ref":"#/$defs/unsigned"},"velocity_scale_s":{"$ref":"#/$defs/unsigned"},"mesh":{"$ref":"#/$defs/id"}}},
+          "sort_bias_m":{"type":"number"},"depth_write":{"type":"boolean"},"length_scale":{"$ref":"#/$defs/unsigned"},"velocity_scale_s":{"$ref":"#/$defs/unsigned"},"mesh":{"$ref":"#/$defs/id"},
+          "trail":{"$ref":"#/$defs/trail"}}},
         "sub_emitters":{"type":"array","items":{"type":"object","required":["event","layer"],"additionalProperties":false,"properties":{"event":{"enum":["birth","death","collision","trigger"]},"layer":{"$ref":"#/$defs/id"},"count":{"type":"integer","minimum":1,"maximum":50000},"inherit_velocity":{"type":"boolean"},"probability":{"$ref":"#/$defs/unit"}}}}
       }}
   }
