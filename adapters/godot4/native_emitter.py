@@ -346,7 +346,13 @@ def _motion(scene, layer, rotation, local, p, note):
     initial = layer['initial_euler_deg']
     angular = np.degrees(np.array([s['angular_rad_s'] for s in samples]) @ rotation)
     if layer['renderer']['kind'] == 'mesh' or layer['renderer'].get('alignment') == 'local':
-        p.update(use_rotation_3d=True, rotation_3d_min=_v(initial), rotation_3d_max=_v(initial))
+        rand_3d = np.array(layer.get('initial_euler_random_deg', ZERO), dtype=float)
+        init_3d = np.array(initial, dtype=float)
+        p.update(
+            use_rotation_3d=True,
+            rotation_3d_min=_v(init_3d - rand_3d * 0.5),
+            rotation_3d_max=_v(init_3d + rand_3d * 0.5),
+        )
         if angular.any():
             p['use_rotation_velocity_3d'] = True
             p['rotation_velocity_3d_min'] = p['rotation_velocity_3d_max'] = _v([1]*3)
@@ -670,8 +676,10 @@ def _draw_parallax_decal(scene, layer, note, priority):
     if not isinstance(fade, (list, tuple)) or len(fade) < 2:
         fade = (0.0, 1.0)
 
+    ref = max(min(width, height), 1e-4)
     params = dict(
         parallax_depth=float(decal['parallax_depth']),
+        parallax_uv_scale=_v([ref / max(width, 1e-4), ref / max(height, 1e-4)]),
         view_push_m=float(decal.get('view_push_m', 0.018)),
         soft_depth_range_m=float(decal.get('soft_depth_range_m', 0.04)),
         trench_glow_intensity=float(decal.get('trench_glow_intensity', 2.5)),

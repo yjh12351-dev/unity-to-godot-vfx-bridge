@@ -159,7 +159,8 @@ void fragment() {
 
     if (flipbook_enabled > 0.5 && atlas.x * atlas.y > 1.0) {
         float frames = max(atlas.x * atlas.y, 1.0);
-        float frame = floor(fract(start_frame + cycles * particle_phase) * frames);
+        float phase_u = cycles > 0.0001 ? (start_frame + cycles * particle_phase) : (start_frame + particle_phase);
+        float frame = floor(fract(phase_u) * frames);
         base_uv = vfx_flipbook_uv(clamp(UV, vec2(0.003), vec2(0.997)), frame, atlas);
     }
 

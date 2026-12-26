@@ -292,6 +292,28 @@ class SchemaAndValidationTests(unittest.TestCase):
         with self.assertRaises(jsonschema.ValidationError):
             validate(bad_sections, require_complete=False, check_files=False)
 
+    def test_initial_euler_random_deg_schema_and_validation(self):
+        valid_ir = make_ir(
+            layers=[
+                make_layer(
+                    initial_euler_deg=[10.0, 20.0, 30.0],
+                    initial_euler_random_deg=[20.0, 40.0, 360.0],
+                )
+            ]
+        )
+        self.assertEqual(validate(valid_ir, require_complete=False, check_files=False), [])
+
+        zero_ir = make_ir(layers=[make_layer(initial_euler_random_deg=[0.0, 0.0, 0.0])])
+        self.assertEqual(validate(zero_ir, require_complete=False, check_files=False), [])
+
+        neg_ir = make_ir(layers=[make_layer(initial_euler_random_deg=[0.0, -5.0, 0.0])])
+        with self.assertRaises(ValueError):
+            validate(neg_ir, require_complete=False, check_files=False)
+
+        bad_len_ir = make_ir(layers=[make_layer(initial_euler_random_deg=[10.0, 20.0])])
+        with self.assertRaises(jsonschema.ValidationError):
+            validate(bad_len_ir, require_complete=False, check_files=False)
+
 
 class ShaderAndScriptHygieneTests(unittest.TestCase):
     def test_refract_shader_fixes_all_forward_plus_defects_and_has_no_dead_uniforms(self):
@@ -302,6 +324,11 @@ class ShaderAndScriptHygieneTests(unittest.TestCase):
         self.assertIn("clamp(smoothstep(0.01, 0.45, mask), 0.0, 0.92)", text)
         self.assertNotIn("COLOR.a * 2.2", text)
         self.assertIn("vfx_flipbook_uv", text)
+        self.assertIn(
+            "float phase_u = cycles > 0.0001 ? (start_frame + cycles * particle_phase) : (start_frame + particle_phase);",
+            text,
+        )
+        self.assertIn("float frame = floor(fract(phase_u) * frames);", text)
         self.assertIn("alpha_override_texture", text)
 
         # Every pow() call outside vfx_safe_pow must be absent.
@@ -329,6 +356,11 @@ class ShaderAndScriptHygieneTests(unittest.TestCase):
         self.assertIn("hint_depth_texture", text)
         self.assertIn("view_push_m", text)
         self.assertIn("parallax_depth", text)
+        self.assertIn("uniform vec2 parallax_uv_scale = vec2(1.0, 1.0);", text)
+        self.assertIn(
+            "vec2 uv_trench = base_uv - (v_ts.xy / max(abs(v_ts.z), 0.28)) * parallax_depth * parallax_uv_scale;",
+            text,
+        )
         self.assertIn("uv_trench", text)
         self.assertIn("raw_depth > 0.00001", text)
         self.assertIn("channel_packed_rgb", text)
@@ -464,6 +496,7 @@ class NativeEmitterV11Tests(unittest.TestCase):
             text_single = info_single["scene_path"].read_text("utf8")
             self.assertIn('path="vfx_ground_crack_parallax_0_srgb.gdshader"', text_single)
             self.assertIn("shader_parameter/parallax_depth = 0.08", text_single)
+            self.assertIn("shader_parameter/parallax_uv_scale = Vector2(1, 1)", text_single)
             self.assertIn("shader_parameter/view_push_m = 0.018", text_single)
             self.assertIn("trail_enabled = true", text_single)
             self.assertIn("trail_lifetime = 0.35", text_single)
@@ -489,6 +522,100 @@ class NativeEmitterV11Tests(unittest.TestCase):
             self.assertIn('path="res://shaders/vfx_ground_crack_parallax_0_srgb.gdshader"', text_shared)
             self.assertIn('path="res://shaders/vfx_refract_0_srgb.gdshader"', text_shared)
             self.assertTrue((shared / "shaders/vfx_ground_crack_parallax_0_srgb.gdshader").is_file())
+
+    def test_initial_euler_random_deg_mesh_and_local_emission(self):
+        with tempfile.TemporaryDirectory(prefix="ue_rot3d_") as tmp:
+            root = Path(tmp)
+            mesh_renderer = {
+                "kind": "mesh",
+                "builtin_mesh": "cube",
+                "pivot": [0, 0, 0],
+                "priority": 0,
+                "sort_bias_m": 0,
+                "depth_write": False,
+            }
+            # Omitted and explicit zero stay bit-identical to initial_euler_deg.
+            omitted_ir = make_ir(
+                layers=[make_layer(initial_euler_deg=[15.0, -30.0, 45.0], renderer=mesh_renderer)]
+            )
+            zero_ir = make_ir(
+                layers=[
+                    make_layer(
+                        initial_euler_deg=[15.0, -30.0, 45.0],
+                        initial_euler_random_deg=[0.0, 0.0, 0.0],
+                        renderer=mesh_renderer,
+                    )
+                ]
+            )
+            emit_native(omitted_ir, root / "omitted")
+            emit_native(zero_ir, root / "zero")
+            omitted_text = (root / "omitted/effect.tscn").read_text("utf8")
+            zero_text = (root / "zero/effect.tscn").read_text("utf8")
+            self.assertEqual(omitted_text, zero_text)
+            self.assertIn("use_rotation_3d = true", omitted_text)
+            self.assertIn("rotation_3d_min = Vector3(15, -30, 45)", omitted_text)
+            self.assertIn("rotation_3d_max = Vector3(15, -30, 45)", omitted_text)
+
+            # Non-zero random range emits symmetric initial +/- rand * 0.5 bounds.
+            rand_ir = make_ir(
+                layers=[
+                    make_layer(
+                        initial_euler_deg=[10.0, 20.0, 30.0],
+                        initial_euler_random_deg=[20.0, 40.0, 360.0],
+                        renderer=mesh_renderer,
+                    )
+                ]
+            )
+            emit_native(rand_ir, root / "rand")
+            rand_text = (root / "rand/effect.tscn").read_text("utf8")
+            self.assertIn("use_rotation_3d = true", rand_text)
+            self.assertIn("rotation_3d_min = Vector3(0, 0, -150)", rand_text)
+            self.assertIn("rotation_3d_max = Vector3(20, 40, 210)", rand_text)
+
+    def test_parallax_uv_scale_aspect_ratio_compensation(self):
+        with tempfile.TemporaryDirectory(prefix="ue_parallax_uv_") as tmp:
+            root = Path(tmp)
+
+            def _make_parallax_ir(size_m):
+                return make_ir(
+                    layers=[
+                        make_layer(
+                            appearance={
+                                "color_linear": [2.0, 1.0, 0.3],
+                                "opacity": [[0.0, 1.0], [1.0, 0.0]],
+                                "size": [[0.0, 1.0], [1.0, 1.0]],
+                                "size_m": size_m,
+                                "material": {
+                                    "blend": "alpha",
+                                    "pattern": "crack",
+                                    "parallax_decal": {"parallax_depth": 0.08},
+                                },
+                            },
+                            renderer={
+                                "kind": "billboard",
+                                "alignment": "horizontal",
+                                "pivot": [0, 0, 0],
+                                "priority": 0,
+                                "sort_bias_m": 0,
+                                "depth_write": False,
+                            },
+                        )
+                    ]
+                )
+
+            emit_native(_make_parallax_ir([1.0, 1.0]), root / "square")
+            square_text = (root / "square/effect.tscn").read_text("utf8")
+            self.assertIn("shader_parameter/parallax_uv_scale = Vector2(1, 1)", square_text)
+
+            emit_native(_make_parallax_ir([1.98, 6.5]), root / "elongated")
+            elongated_text = (root / "elongated/effect.tscn").read_text("utf8")
+            match = re.search(
+                r"shader_parameter/parallax_uv_scale = Vector2\(([^,]+),\s*([^)]+)\)",
+                elongated_text,
+            )
+            self.assertIsNotNone(match)
+            self.assertAlmostEqual(float(match.group(1)), 1.0, places=6)
+            self.assertAlmostEqual(float(match.group(2)), 1.98 / 6.5, places=6)
 
     @unittest.skipUnless(os.environ.get("GODOT_BIN"), "Set GODOT_BIN for headless Godot v1.1 smoke checks")
     def test_godot_headless_loads_ue_cc0_cases_in_both_modes(self):

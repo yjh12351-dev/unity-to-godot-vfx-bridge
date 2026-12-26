@@ -92,7 +92,7 @@
       "properties":{
         "id":{"$ref":"#/$defs/id"},"parent":{"$ref":"#/$defs/id"},"origin_m":{"$ref":"#/$defs/v3"},"scale":{"$ref":"#/$defs/v3"},
         "rotation_xyzw":{"type":"array","minItems":4,"maxItems":4,"items":{"type":"number"}},
-        "initial_euler_deg":{"$ref":"#/$defs/v3"},"motion":{"$ref":"#/$defs/motion"},"collision":{"$ref":"#/$defs/collision"},
+        "initial_euler_deg":{"$ref":"#/$defs/v3"},"initial_euler_random_deg":{"$ref":"#/$defs/v3"},"motion":{"$ref":"#/$defs/motion"},"collision":{"$ref":"#/$defs/collision"},
         "shape":{"type":"object","additionalProperties":false,"required":["kind","radius_m","mode","cycles_per_s","spread","align_to_direction","arc_deg","angle_deg"],"properties":{
           "kind":{"enum":["point","edge","circle","cone","sphere","mesh","box","hemisphere"]},"radius_m":{"$ref":"#/$defs/unsigned"},
           "box_size_m":{"$ref":"#/$defs/v3"},"radius_thickness":{"$ref":"#/$defs/unit"},"rotation_deg":{"$ref":"#/$defs/v3"},"offset_m":{"$ref":"#/$defs/v3"},

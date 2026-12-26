@@ -68,6 +68,10 @@ def validate(ir, root=None, bindings=None, require_complete=True, *, check_files
             raise ValueError(f'{name}: unresolved layer')
         if not math.isclose(np.linalg.norm(layer['rotation_xyzw']), 1., abs_tol=1e-5) or 0 in layer['scale']:
             raise ValueError(f'{name}: invalid transform')
+        if 'initial_euler_random_deg' in layer:
+            rand_euler = layer['initial_euler_random_deg']
+            if any(not math.isfinite(v) or v < 0.0 for v in rand_euler):
+                raise ValueError(f'{name}: initial_euler_random_deg must be non-negative finite numbers')
         appearance = layer['appearance']
         material = appearance['material']
         if 'refraction' in material and 'parallax_decal' in material:

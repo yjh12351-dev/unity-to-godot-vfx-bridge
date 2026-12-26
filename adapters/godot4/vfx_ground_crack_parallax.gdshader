@@ -31,6 +31,7 @@ uniform float dissolve_fade_start = 0.0;
 uniform float dissolve_fade_end = 1.0;
 
 uniform float parallax_depth : hint_range(0.0, 0.5) = 0.08;
+uniform vec2 parallax_uv_scale = vec2(1.0, 1.0);
 uniform float view_push_m : hint_range(0.0, 0.1) = 0.018;
 uniform float soft_depth_range_m : hint_range(0.0, 0.5) = 0.04;
 uniform float trench_glow_intensity : hint_range(0.0, 20.0) = 2.5;
@@ -152,7 +153,7 @@ void fragment() {
 
     // Two-layer tangent-space BumpOffset parallax for recessed glowing trenches.
     vec3 v_ts = vfx_safe_unit(view_ts, vec3(0.0, 0.0, 1.0));
-    vec2 uv_trench = base_uv - (v_ts.xy / max(abs(v_ts.z), 0.28)) * parallax_depth;
+    vec2 uv_trench = base_uv - (v_ts.xy / max(abs(v_ts.z), 0.28)) * parallax_depth * parallax_uv_scale;
 
     vec4 surface_sample = texture(main_texture, base_uv);
     vec4 trench_sample = texture(main_texture, uv_trench);
