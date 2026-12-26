@@ -49,6 +49,9 @@ uniform float arc_tail_start = 0.14;
 uniform float arc_tail_speed = 1.15;
 uniform float arc_softness = 0.14;
 uniform float arc_radial_boost = 0.0;
+uniform float fresnel_power = 0.0;
+uniform float fresnel_intensity = 1.0;
+uniform float fresnel_invert = 0.0;
 
 uniform float opacity = 1.0;
 uniform float intensity = 1.0;
@@ -236,6 +239,13 @@ void fragment() {
     if (billboard_radial_feather > 0.0) {
         float radial = length(UV - vec2(0.5)) * 2.0;
         alpha *= mix(1.0, 1.0 - smoothstep(0.42, 0.96, radial), clamp(billboard_radial_feather, 0.0, 1.0));
+    }
+    if (fresnel_power > 0.001) {
+        vec3 n_view = vfx_safe_unit(NORMAL, vec3(0.0, 0.0, 1.0));
+        float ndotv = clamp(abs(dot(n_view, VIEW)), 0.0, 1.0);
+        float fresnel_term = vfx_safe_pow(1.0 - ndotv, fresnel_power);
+        fresnel_term = mix(fresnel_term, 1.0 - fresnel_term, clamp(fresnel_invert, 0.0, 1.0));
+        alpha = clamp(alpha * clamp(fresnel_term * fresnel_intensity, 0.0, 1.0), 0.0, 1.0);
     }
 
     vec3 rgb = base_sample.rgb * COLOR.rgb + edge_rgb;

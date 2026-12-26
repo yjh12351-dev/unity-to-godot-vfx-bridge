@@ -273,11 +273,28 @@ def _load_glb(path, out):
         pending.extend((child, matrix) for child in reversed(node.get('children', [])))
 
 
-def load_mesh(path: Path) -> dict:
+def _load_fbx(path, out, *, fbx_meta=None):
+    from .fbx_reader import load_fbx_primitives
+    raw = read_limited(path, MAX_MESH_BYTES)
+    for positions, triangles, normals, uv, matrix in load_fbx_primitives(
+        raw, error_cls=MeshDecodeError, fbx_meta=fbx_meta
+    ):
+        _append(out, positions, triangles, normals, uv, matrix)
+
+
+def load_mesh(path: Path, *, fbx_meta: dict | None = None) -> dict:
     """Return right-handed geometry, clockwise indices and top-left UVs."""
     source = Path(path)
-    loader = {'.obj': _load_obj, '.glb': _load_glb}.get(source.suffix.lower())
-    _require(loader, 'Expected an OBJ or GLB mesh')
+    ext = source.suffix.lower()
+    if ext == '.obj':
+        loader = _load_obj
+    elif ext == '.glb':
+        loader = _load_glb
+    elif ext == '.fbx':
+        loader = lambda p, out: _load_fbx(p, out, fbx_meta=fbx_meta)
+    else:
+        loader = None
+    _require(loader, 'Expected an OBJ, GLB or FBX mesh')
     out = {'vertices': [], 'normals': [], 'uv': [], 'indices': []}
     try:
         with np.errstate(over='raise', invalid='raise', divide='raise'):

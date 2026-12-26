@@ -124,14 +124,14 @@ def emit(ir: dict, destination: Path) -> Path:
     return project
 
 
-def parse(source: Path) -> dict:
+def parse(source: Path, *, strict: bool = False) -> dict:
     """Read a generated project/recipe, or one plain-text particle prefab with adjacent materials."""
     path = Path(source)
     if path.suffix.lower() == '.prefab':
         if path.name == 'Effect.prefab' and path.parent.parts[-2:] == ASSETS.parts and (path.parents[2] / 'recipe.json').is_file():
-            return parse(path.parents[2])
+            return parse(path.parents[2], strict=strict)
         from .unity_yaml import parse_prefab
-        return parse_prefab(path)
+        return parse_prefab(path, strict=strict)
     if path.suffix.lower() == '.mat':
         raise ValueError('A material has no emitter. Use parse_material(path) or parse a referencing prefab.')
     project = path.parent if path.name == 'recipe.json' else path
@@ -140,7 +140,7 @@ def parse(source: Path) -> dict:
         choices = list((project / 'Assets' if (project / 'Assets').is_dir() else project).rglob('*.prefab'))
         if len(choices) != 1:
             raise ValueError('Select one text .prefab to import')
-        return parse(choices[0])
+        return parse(choices[0], strict=strict)
     ir = json.loads(recipe.read_bytes())
     assets = project / ASSETS
     particles = json.loads((assets / 'particles.json').read_bytes())

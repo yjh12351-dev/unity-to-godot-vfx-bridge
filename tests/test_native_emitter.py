@@ -142,9 +142,12 @@ class NativeEmitterTests(unittest.TestCase):
     def test_unsupported_or_missing_inputs(self):
         a = make_layer(id='A', sub_emitters=[dict(layer='B', event='trigger')])
         b = make_layer(id='B')
-        report = emit_native(make_ir(layers=[a, b]), self.bundle)
+        report = emit_native(make_ir(layers=[a, b]), self.bundle, strict=True)
         self.assertEqual(report['contracts'][0]['kind'], 'collider')
         self.assertFalse((self.bundle / 'effect.tscn').exists())
+        rel = emit_native(make_ir(layers=[a, b]), self.bundle)
+        self.assertFalse(rel['contracts'])
+        self.assertTrue((self.bundle / 'effect.tscn').is_file())
         ir = self.fixture()
         (self.bundle / 'assets/grid.png').unlink()
         with self.assertRaises(ValueError):

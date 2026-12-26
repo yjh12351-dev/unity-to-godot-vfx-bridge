@@ -132,15 +132,23 @@ class UberFXTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
             custom = _write_minimal_uberfx_project(base / 'custom', with_panning=True, custom_data=True)
-            report = convert(custom, base / 'custom' / 'Assets', base / 'custom_out', name='CustomData')
+            report = convert(custom, base / 'custom' / 'Assets', base / 'custom_out', name='CustomData', strict=True)
             self.assertEqual(report['status'], 'blocked')
             self.assertTrue(any('custom-data writer' in row['detail'] for row in report['runtime_contracts']))
+
+            # Default reliable mode maps CustomDataModule dissolve cleanly and emits runnable scene.
+            rel_out = base / 'custom_reliable'
+            rel_report = convert(custom, base / 'custom' / 'Assets', rel_out, name='CustomDataRel')
+            self.assertIn(rel_report['status'], ('converted', 'ok_with_warnings'))
+            self.assertTrue((rel_out / 'effect.tscn').is_file())
+            self.assertIn('shader_parameter/custom_data_dissolve = 1\n', (rel_out / 'effect.tscn').read_text(encoding='utf-8'))
+            self.assertEqual(verify_bundle(rel_out)['status'], 'pass')
 
             missing = _write_minimal_uberfx_project(base / 'missing', with_panning=False, custom_data=False)
             material = missing.parent / 'TestUberMat.mat'
             material.write_text(material.read_text(encoding='utf8').replace(
                 'p_DistortionIntensity: 0.0', 'p_DistortionIntensity: 0.2'), encoding='utf8', newline='\n')
-            report = convert(missing, missing.parents[1], base / 'missing_out', name='MissingFlow')
+            report = convert(missing, missing.parents[1], base / 'missing_out', name='MissingFlow', strict=True)
             self.assertEqual(report['status'], 'blocked')
             self.assertTrue(any('flow texture' in row['detail'] for row in report['runtime_contracts']))
 
@@ -177,11 +185,18 @@ class UberFXTests(unittest.TestCase):
             prefab = _write_minimal_uberfx_project(base / 'unity', shader_name='UnknownCustom.shadergraph',
                                                    with_panning=True, custom_data=True)
             out = base / 'godot_out'
-            report = convert(prefab, base / 'unity' / 'Assets', out, name='BlockedGraph')
+            report = convert(prefab, base / 'unity' / 'Assets', out, name='BlockedGraph', strict=True)
             self.assertEqual(report['status'], 'blocked')
             details = {item['detail'] for item in report['runtime_contracts']}
             self.assertIn('ShaderGraph requires graph translation', details)
             self.assertIn('CustomDataModule requires a translated material input', details)
+
+            # Default reliable mode auto-selects uberfxsg for multi-slot ShaderGraph and emits effect.tscn.
+            rel = base / 'godot_reliable'
+            rel_report = convert(prefab, base / 'unity' / 'Assets', rel, name='ReliableGraph')
+            self.assertEqual(rel_report['status'], 'ok_with_warnings')
+            self.assertTrue((rel / 'effect.tscn').is_file())
+            self.assertEqual(verify_bundle(rel)['status'], 'pass')
 
 
 if __name__ == "__main__":

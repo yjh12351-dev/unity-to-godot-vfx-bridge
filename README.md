@@ -8,10 +8,17 @@
 
 [简体中文](README_CN.md) · [Download Latest Release](https://github.com/yjh12351-dev/unity-to-godot-vfx-bridge/releases/latest) · [Mapping Matrix](docs/engine_mapping_matrix.md) · [Architecture](docs/architecture.md) · [Verification Policy](docs/verification_policy.md) · [Troubleshooting](docs/troubleshooting.md)
 
-**Offline converter from Unity 2022.3 Force Text Shuriken prefabs into native, editable Godot 4 `GPUParticles3D` scenes** — reads YAML/materials/textures as data, never launches Unity, and fails loudly with explicit `runtime_contracts` instead of silently dropping unsupported features.
+**Offline converter from Unity 2022.3 Force Text Shuriken prefabs into native, editable Godot 4 `GPUParticles3D` scenes (VFX-IR v1.1)** — reads YAML/materials/shaders/FBX/textures purely as data, never launches Unity, converts reliably by default with transparent per-layer diagnostics (`warnings` + `shader_translation_hints`), and offers an explicit `--strict` fail-closed gate for CI auditing.
 
 ![MagicRing_CC0 Unity vs Godot comparison](examples/cc0-demo-vfx/MagicRing_CC0/evidence/comparison.png)
 *`MagicRing_CC0` deterministic procedural control — Godot 4.7.2 Forward+ vs Unity/Tuanjie 2022.3.62t19 Direct3D11 (`L1–L5 all pass`, `mask_iou >= 0.9956`, `aabb_iou >= 0.999999`, `color_error <= 0.0014`). See [real Shuriken conversions](#real-shuriken-conversions) below.*
+
+## What's New in Reliable Unity → VFX-IR v1.1
+
+- **Default reliable offline mode + explicit `--strict` gate**: Real Unity prefabs (custom `.shader`/`.shadergraph`, multi-slot masks/noise, sibling `MonoBehaviour`/`Animator`, `m_Parent` variants, `CustomDataModule`, `simulationSpeed`/`prewarm`) now convert cleanly to runnable `effect.tscn` (`status: "converted"` or `"ok_with_warnings"`, exit `0`) with per-layer `shader_translation_hints` and `warnings` in `conversion_report.json`. Pass `--strict` (`strict=True`) to restore fail-closed contract blocking (`exit 2`, omits `effect.tscn`).
+- **Static `.shader` / `.shadergraph` & `m_Parent` analysis (zero HLSL execution)**: Statically parses `Blend`, `Cull`, `ZWrite`, legacy `2.0 * _TintColor`, `.shadergraph` alpha modes, and `m_Parent` inheritance chains; preserves linear HDR colors (>1.0) and auto-enables luma alpha (`straight_white_alpha`) on opaque RGB textures.
+- **Direct VFX-IR v1.1 + Godot 4 primitives**: Auto-routes `GrabPass`/`_CameraOpaqueTexture` distortion discs to `vfx_refract.gdshader` (`render_priority <= -2`), maps Fresnel/rim shield parameters cleanly to `vfx_uber.gdshader` / `vfx_uberfxsg.gdshader` (with HDR `EMISSION`), converts `TrailModule` (+ `m_Materials[1]`) to Godot 4 `RibbonTrailMesh` trail layers, and maps `simulationSpeed`/`prewarm` to `speed_scale`/`preprocess`.
+- **Pure-Python static `.fbx` loader + `.fbx.meta` normalization**: Reads FBX 7.x Binary and ASCII meshes (`Vertices`, `PolygonVertexIndex`, UVs, normals, `Model` TRS, `UnitScaleFactor`, Z-up rotation) and applies Unity `.fbx.meta` `globalScale`/`useFileScale`/`fileScale` into accurate metre-scale OBJ geometry with zero external binaries.
 
 ## What's New in `v0.4.0`
 
@@ -44,8 +51,8 @@ Copy the entire output directory (`effect.tscn`, `assets/`, generated `.gdshader
 ## For AI Agents
 
 - **Entry & sanity check:** run `python -B -m unittest discover -s tests -q` (130 offline tests) or `python -B -m vfx_ir_bridge convert ...` + `verify <bundle>` directly from the repo root.
-- **Exit-code contract:** `0` = converted cleanly · `2` = blocked with explicit `runtime_contracts` · `1` = invalid input or I/O error.
-- **On `exit 2`:** always inspect `conversion_report.json` (`runtime_contracts`) and report the exact blocked module/shader — never silently drop layers or guess unsupported properties.
+- **Exit-code contract:** `0` = converted (`converted` or `ok_with_warnings` in default reliable mode) · `2` = blocked (zero convertible `ParticleSystem` layers, or unresolved contracts under `--strict`) · `1` = invalid input or I/O error.
+- **Diagnostics:** always inspect `conversion_report.json` (`warnings`, `approximations`, `shader_translation_hints`, `runtime_contracts`) to see which Godot shader primitive (`unity`, `uberfxsg`, `refraction`, `parallax_decal`, `fresnel`, `trail`) was emitted and what remains approximated.
 - **Reference docs:** [Mapping Matrix](docs/engine_mapping_matrix.md) · [Shader Porting Guide](adapters/prompts/shader_translation.md) · [Verification Policy](docs/verification_policy.md).
 
 ## Visual Comparison & Fresh GPU Evidence
@@ -93,7 +100,7 @@ See [Mapping Matrix](docs/engine_mapping_matrix.md) for the complete module-by-m
 
 | Command | Purpose |
 |---|---|
-| `python -B -m vfx_ir_bridge convert <Effect.prefab> --unity-root <Assets> --name <Name> --to godot -o <out>` | Convert a Force Text Shuriken prefab into a standalone Godot 4 bundle (`0`=converted, `2`=blocked with contracts, `1`=error) |
+| `python -B -m vfx_ir_bridge convert <Effect.prefab> --unity-root <Assets> --name <Name> --to godot [--strict] -o <out>` | Convert a Force Text Shuriken prefab into a standalone Godot 4 bundle (`0`=converted/ok_with_warnings, `2`=blocked under `--strict` or zero particle systems, `1`=error) |
 | `python -B -m vfx_ir_bridge verify <bundle> [--godot]` | Validate IR schema, hashes, resource closure, deterministic regeneration, and optional Godot 4 load |
 | `python -B -m scripts.check_examples [--new-root <dir>]` | Rebuild and verify all six CC0 example projects (or export editable copies to an external folder) |
 | `python -B -m unittest discover -s tests -q` | Run the offline test suite (130 tests) |

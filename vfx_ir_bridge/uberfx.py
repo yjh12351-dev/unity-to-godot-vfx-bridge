@@ -13,24 +13,49 @@ from typing import Any, Mapping
 # Unity Shader Graph properties observed in UberFXSG materials.  The values on
 # the right are the stable names emitted into IR and ShaderMaterial resources.
 PROPERTY_ALIASES: dict[str, tuple[str, ...]] = {
-    "scroll_speed": ("p_MainTexturePanning", "p_MainTexPanning", "_MainTexturePanning"),
+    "scroll_speed": (
+        "p_MainTexturePanning", "p_MainTexPanning", "_MainTexturePanning",
+        "_UVScroll", "_ScrollSpeed", "_MainTexSpeed", "_MainScroll", "_PanSpeed",
+    ),
     "main_uv_tile": ("p_MainTex_STScale", "p_MainTexture_STScale", "_MainTex_STScale"),
     "main_uv_offset": ("p_MainTex_STOffset", "p_MainTexture_STOffset", "_MainTex_STOffset"),
-    "detail_scroll_speed": ("p_DetailNoisePanning", "p_DetailPanning", "_DetailNoisePanning"),
+    "detail_scroll_speed": (
+        "p_DetailNoisePanning", "p_DetailPanning", "_DetailNoisePanning",
+        "_NoiseScroll", "_NoiseSpeed", "_DetailScroll",
+    ),
     "detail_uv_tile": ("p_DetailNoise_STScale", "p_Detail_STScale", "_DetailNoise_STScale"),
     "detail_uv_offset": ("p_DetailNoise_STOffset", "p_Detail_STOffset", "_DetailNoise_STOffset"),
-    "alpha_override_scroll_speed": ("p_AlphaOverridePanning", "p_AlphaPanning", "_AlphaOverridePanning"),
+    "alpha_override_scroll_speed": (
+        "p_AlphaOverridePanning", "p_AlphaPanning", "_AlphaOverridePanning",
+        "_MaskScroll", "_MaskSpeed",
+    ),
     "alpha_override_uv_tile": ("p_AlphaOverride_STScale", "p_Alpha_STScale", "_AlphaOverride_STScale"),
     "alpha_override_uv_offset": ("p_AlphaOverride_STOffset", "p_Alpha_STOffset", "_AlphaOverride_STOffset"),
     "dissolve_fade_range": ("p_Disolve_Fade_Range", "p_Dissolve_Fade_Range", "_DissolveFadeRange"),
-    "dissolve_amount": ("p_DisolveAmount", "p_DissolveAmount", "_Dissolve", "_DissolveAmount"),
-    "dissolve_softness": ("p_DisolveSoftness", "p_DissolveSoftness", "_DissolveSoftness"),
+    "dissolve_amount": (
+        "p_DisolveAmount", "p_DissolveAmount", "_Dissolve", "_DissolveAmount",
+        "_Cutoff", "_AlphaCutoff", "_DissolveProgress",
+    ),
+    "dissolve_softness": (
+        "p_DisolveSoftness", "p_DissolveSoftness", "_DissolveSoftness",
+        "_EdgeWidth", "_DissolveEdgeWidth",
+    ),
     "dissolve_channel": ("p_DetailDisolveChannel", "p_DetailDissolveChannel", "_DissolveChannel"),
     "alpha_override_channel": ("p_AlphaOverrideChannel", "_AlphaOverrideChannel"),
-    "distortion_strength": ("p_DistortionIntensity", "_DistortionIntensity"),
+    "distortion_strength": (
+        "p_DistortionIntensity", "_DistortionIntensity",
+        "_DistortionStrength", "_Distortion", "_DistortStrength", "_FlowStrength",
+    ),
     "distortion_chromatic": ("p_DistortionChromatic", "_DistortionChromatic"),
     "billboard_radial_feather": ("p_BillboardRadialFeather", "_BillboardRadialFeather"),
     "straight_white_alpha": ("p_StraightWhiteAlpha", "p_UseLumaAlpha", "_StraightWhiteAlpha", "_UseLumaAlpha"),
+    "fresnel_power": ("_FresnelPower", "_Fresnel", "_RimPower", "_EdgePower", "_FresnelExponent"),
+    "fresnel_intensity": ("_FresnelIntensity", "_RimIntensity", "_RimStrength", "_FresnelScale"),
+    "fresnel_invert": ("_FresnelInvert", "_InvertFresnel"),
+    "intensity": (
+        "_Emission", "_EmissionPower", "_EmissionGain", "_EmissionIntensity",
+        "_Intensity", "_Brightness", "_Glow", "_GlowIntensity",
+    ),
 }
 
 VECTOR2_UNIFORMS = {
@@ -47,10 +72,22 @@ VECTOR2_UNIFORMS = {
 }
 
 TEXTURE_ALIASES: dict[str, tuple[str, ...]] = {
-    "texture": ("_MainTex", "_BaseMap", "_BaseColorMap", "_BaseTex"),
-    "detail_noise": ("_DetailNoise", "_Noise", "_DissolveNoise", "_TextureNoise"),
-    "alpha_override": ("_AlphaOverride", "_Mask", "_AlphaTexture"),
-    "flow": ("_Flow", "_DistortionTexture"),
+    "texture": (
+        "_MainTex", "_BaseMap", "_BaseColorMap", "_BaseTex",
+        "_MainTexture", "_Texture", "_Albedo", "_Diffuse",
+    ),
+    "detail_noise": (
+        "_DetailNoise", "_Noise", "_NoiseTex", "_DissolveNoise",
+        "_DissolveTex", "_TextureNoise", "_SecondTex", "_NoiseTexture", "_DissolveMap",
+    ),
+    "alpha_override": (
+        "_AlphaOverride", "_Mask", "_MaskTex", "_AlphaTexture",
+        "_OpacityMap", "_CutoutTex", "_MaskTexture", "_AlphaMap",
+    ),
+    "flow": (
+        "_Flow", "_FlowMap", "_DistortionTexture", "_DistortionTex",
+        "_DistortTex", "_BumpMap", "_NormalMap", "_NormalTex", "_DistortionMap",
+    ),
 }
 
 DEFAULT_UNIFORMS: dict[str, Any] = {
@@ -72,6 +109,10 @@ DEFAULT_UNIFORMS: dict[str, Any] = {
     "distortion_chromatic": 0.22,
     "billboard_radial_feather": 0.0,
     "straight_white_alpha": 0.0,
+    "fresnel_power": 0.0,
+    "fresnel_intensity": 1.0,
+    "fresnel_invert": 0.0,
+    "intensity": 1.0,
 }
 
 
@@ -118,10 +159,31 @@ def map_uberfx_properties(source: Mapping[str, Any] | None) -> dict[str, Any]:
             continue
         if target in VECTOR2_UNIFORMS:
             mapped[target] = _vec2(value, DEFAULT_UNIFORMS[target])
-        elif target == "straight_white_alpha":
+        elif target in ("straight_white_alpha", "fresnel_invert"):
             mapped[target] = 1.0 if _finite_number(value) > 0.5 else 0.0
         else:
             mapped[target] = _finite_number(value, DEFAULT_UNIFORMS[target])
+    # Common Unity vec4 speed packing: xy = main UV scroll, zw = noise UV scroll.
+    packed_speed = raw.get("_SpeedMainTexUVNoiseZW")
+    if isinstance(packed_speed, Mapping):
+        if "scroll_speed" not in mapped and ("r" in packed_speed or "x" in packed_speed):
+            mapped["scroll_speed"] = _vec2(packed_speed, (0.0, 0.0))
+        if "detail_scroll_speed" not in mapped:
+            if "z" in packed_speed or "w" in packed_speed:
+                mapped["detail_scroll_speed"] = (
+                    _finite_number(packed_speed.get("z"), 0.0),
+                    _finite_number(packed_speed.get("w"), 0.0),
+                )
+            elif "b" in packed_speed or "a" in packed_speed:
+                mapped["detail_scroll_speed"] = (
+                    _finite_number(packed_speed.get("b"), 0.0),
+                    _finite_number(packed_speed.get("a"), 0.0),
+                )
+    elif isinstance(packed_speed, (list, tuple)) and len(packed_speed) >= 4:
+        if "scroll_speed" not in mapped:
+            mapped["scroll_speed"] = (_finite_number(packed_speed[0]), _finite_number(packed_speed[1]))
+        if "detail_scroll_speed" not in mapped:
+            mapped["detail_scroll_speed"] = (_finite_number(packed_speed[2]), _finite_number(packed_speed[3]))
     return mapped
 
 

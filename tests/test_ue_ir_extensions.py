@@ -218,7 +218,8 @@ class SchemaAndValidationTests(unittest.TestCase):
             # Converter emits scene and reports ue5_niagara_to_godot4 direction.
             report = _emit(ir, root)
             self.assertEqual(report["direction"], "ue5_niagara_to_godot4")
-            self.assertEqual(report["status"], "converted")
+            self.assertIn(report["status"], ("converted", "ok_with_warnings"))
+            self.assertEqual(len(report["warnings"]), 1)
             self.assertEqual(report["scene"], "effect.tscn")
             verified = verify_bundle(root)
             self.assertEqual(verified["status"], "pass")

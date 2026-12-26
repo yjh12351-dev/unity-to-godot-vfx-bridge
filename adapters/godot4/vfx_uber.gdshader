@@ -16,6 +16,11 @@ uniform int alignment : hint_enum("Mesh/Local", "View", "Velocity", "Vertical", 
 uniform vec3 pivot = vec3(0.0);
 uniform vec3 mesh_size = vec3(1.0);
 uniform float lifetime = 1.0;
+uniform float intensity = 1.0;
+uniform float straight_white_alpha = 0.0;
+uniform float fresnel_power = 0.0;
+uniform float fresnel_intensity = 1.0;
+uniform float fresnel_invert = 0.0;
 varying flat float frame_phase;
 varying flat float seconds;
 
@@ -76,7 +81,18 @@ void fragment() {
     if (texture_premultiplied) {
         rgb /= max(tex.a, 0.00001);
     }
-    float opacity = tex.a * COLOR.a;
+    rgb *= intensity;
+    float tex_luma = dot(tex.rgb, vec3(0.299, 0.587, 0.114));
+    float base_alpha = mix(tex.a, tex_luma * tex.a, clamp(straight_white_alpha, 0.0, 1.0));
+    float opacity = base_alpha * COLOR.a;
+    if (fresnel_power > 0.001) {
+        vec3 n_view = safe_unit(NORMAL, vec3(0.0, 0.0, 1.0));
+        float ndotv = clamp(abs(dot(n_view, VIEW)), 0.0, 1.0);
+        float rim = pow(max(1.0 - ndotv, 0.0001), fresnel_power);
+        rim = mix(rim, 1.0 - rim, clamp(fresnel_invert, 0.0, 1.0));
+        opacity *= clamp(rim * fresnel_intensity, 0.0, 1.0);
+    }
     ALBEDO = rgb;
+    EMISSION = rgb;
     ALPHA = opacity;
 }

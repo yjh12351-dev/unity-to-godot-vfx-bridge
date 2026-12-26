@@ -2,22 +2,29 @@
 
 ## 转换器实际输出
 
-这是**单向**转换。以下为 `convert` 的边界，不是双端测试结果。已实现但有偏差的项写入 `approximations`；缺少必要行为的项写入 `runtime_contracts` 并停止出场景。输入损坏、实际引用的 GUID 对应多个资源、无效引用图和超出硬上限等情况直接报错。无关 `.meta` 的所有权冲突不影响当前预制体。
+这是**单向**转换。以下为 `convert` 的边界，不是双端测试结果：
+
+- **默认可靠离线模式（`strict=False`，退出码 `0`）**：对常见商业/扩展 Unity 粒子特性（自定义 `.shader`/`.shadergraph`、多贴图槽、`m_Parent` 材质变体、`TrailModule`、畸变/折射盘、Fresnel 护盾、`CustomDataModule`、`.fbx` 静态网格、`simulationSpeed`/`prewarm`、伴生脚本/渲染器等）不再做防御性硬拦截，而是通过静态分析尽可能落地到 VFX-IR v1.1 与 Godot 4 原生图元，在 `conversion_report.json` 中以 `status: "converted" | "ok_with_warnings"`、`warnings`、`approximations` 和按层 `shader_translation_hints` 如实报告精确映射与近似项。
+- **严格拦截模式（`--strict` / `strict=True`，退出码 `2`）**：保留 fail-closed 契约拦截，若存在未绑定 `runtime_contracts` 则不产出 `effect.tscn`，适用于 CI 审计或严格基线回归。
+- **硬错误（退出码 `1` 或无粒子层 `2`）**：损坏/不可读 YAML、不安全路径或符号链接逃逸、缺失预制体、引用 GUID 冲突或零可转换 `ParticleSystem`（如纯 VFX Graph 预制体）始终拒绝。无关 `.meta` 的所有权冲突不影响当前预制体。
 
 |输入|目标或处理|须注意|
 |---|---|---|
-|Force Text 预制体、层级和局部 TRS|`Node3D` 与分层 `GPUParticles3D`；`nodes` 保存相对根节点路径|合并非粒子祖先；无法以 TRS 表示的剪切会阻塞。|
-|单次爆发、延迟、速率、多次爆发|原生周期或 `emission_schedule.gd`；固定种子，60 Hz，不插值|调度量化到处理帧，不能保证跨引擎随机序列相同；每例转换上限 50,000 个声明出生量及 50,000 个分配槽位。|
-|点、线、盒、圆、球、半球、锥|原生形状或 256 个有方向的采样点|部分旋转形状取局部包围盒。球体使用同一个样本的出生点和径向法线，体积采样按半径立方分布。GPU 随机选点仍可能重复，两端的点位和粒子边界可能不同。|
-|寿命、大小、颜色、透明度|`ParticleProcessMaterial`、`CurveTexture`、`GradientTexture1D`|非线性曲线分段采样；部分随机范围取上界，渐变颜色按 sRGB 解码。|
+|Force Text 预制体、层级和局部 TRS|`Node3D` 与分层 `GPUParticles3D`；`nodes` 保存相对根节点路径|合并非粒子祖先；无法以 TRS 表示的剪切在默认模式下退化为列范数缩放并告警，在 `--strict` 下阻塞。|
+|单次爆发、延迟、速率、多次爆发、`simulationSpeed`、`prewarm`|原生周期或 `emission_schedule.gd`、`speed_scale` 与 `preprocess`；固定种子，60 Hz，不插值|调度量化到处理帧，不能保证跨引擎随机序列相同；每例转换上限 50,000 个声明出生量及 50,000 个分配槽位。|
+|点、线、盒、圆、球、半球、锥|原生形状或 256 个有方向的采样点|部分旋转形状取局部包围盒。球体使用同一个样本的出生点和径向法线，体积采样按半径立方分布。Mesh 表面发射在默认模式下退化为球体积采样并告警（`--strict` 下阻塞）。|
+|寿命、大小、颜色、透明度|`ParticleProcessMaterial`、`CurveTexture`、`GradientTexture1D`（`use_hdr=true`）|非线性曲线分段采样；保留 Unity Linear HDR 颜色（>1.0 不截断、不重复伽马解码）；渐变颜色按 sRGB 解码。|
 |速度、径向、轨道、重力、推力、限速、拖曳、噪声、旋转|速度曲线、重力向量、阻尼、原生湍流和角速度|部分加速度曲线取时域均值，噪声不复刻源算法，面片自转主要保留 Z。|
 |普通或拉伸面片|`QuadMesh`、空间着色器与按速度缩放曲线|拉伸使用有界速度坡度，相机速度及自由拉伸不完整。|
-|粒子渲染网格|内置几何体或外部 OBJ、单内嵌缓冲的静态 GLB；输出仅含几何的 OBJ|不复制模型内嵌素材，不还原源模型导入选项；不等于网格表面发射。|
-|PNG、JPEG、TGA|PNG/JPEG 保留字节，TGA 转 PNG；按成品 SHA-256 命名|不支持未解析的子资源。原图可能保留元数据。|
-|受支持的 Unlit 材质、整图网格序列帧|`ShaderMaterial`、主贴图、UV 变换、滚动、切片和有限溶解|按保存的属性近似；`--urp-root` 可指定本机 URP 14 包供 GUID 识别，不能编译任意源 Shader。|
-|匹配 `UberFXSG` 属性契约的 `.shadergraph`|独立重写的 `vfx_uberfxsg_*.gdshader`、4 贴图槽（`main_texture` / `detail_noise` / `alpha_override` / `flow`）、双滚动、有限溶解参数与流场扭曲|仅按公开属性名映射，不含第三方 ShaderGraph 源码或贴图；未知 `.shadergraph`、额外未声明贴图槽及包含曲线、分量或模式的 `CustomDataModule` 明确阻塞。|
-|Birth / Death|相对 `NodePath`、原生开始或结束事件|每父层最多一个出边，每子层一个拥有者，每次事件最多 32 个粒子。冷启动和相邻帧时差需实测；概率、接触和共享子层不直接生成。|
-|VFX Graph、脚本、未知 ShaderGraph / 复杂材质、碰撞、触发、外部力场、未绑定网格|报告必要的宿主或翻译工作|无独立 ParticleSystem 时可仅生成阻塞报告。不会用通用面片代替缺口。|
+|粒子渲染网格（内置 / OBJ / GLB / FBX）|内置几何体或纯 Python 解析外部 OBJ、静态 GLB 及 **FBX 7.x（二进制/ASCII）**；输出仅含几何的 OBJ|FBX 自动结合 `GlobalSettings.UnitScaleFactor`、`UpAxis` 与 `.fbx.meta`（`globalScale`/`useFileScale`/`fileScale`）归一化到米制右手坐标系，避免厘米导出放大 100 倍；损坏或不支持的 FBX 在默认模式下回退到 `QuadMesh` 并记录警告。|
+|PNG、JPEG、TGA|PNG/JPEG 保留字节，TGA 转 PNG；按成品 SHA-256 命名|自动检测无有效透明通道的 RGB/全不透明贴图，在透明/加色材质上启用 `straight_white_alpha`（亮度转 Alpha）避免出现纯色方块。|
+|静态 `.shader` / `.shadergraph`、`m_Parent` 材质变体与多槽自定义材质|纯静态解析 `Blend` / `Cull` / `ZWrite`、Legacy `2.0 * _TintColor` 系数、`.shadergraph` 透明/混合模式与 `m_Parent` 继承链；单槽落 `vfx_uber.gdshader`（含 `EMISSION` 与 `intensity`），多槽自动升级 `vfx_uberfxsg.gdshader`|绝不执行 HLSL；无 `_SrcBlend`/`_DstBlend` 时从 `.shader` 静态还原 `blend_add`，避免加色层退化为灰暗 `blend_mix`。|
+|畸变/折射材质（`GrabPass` / `_CameraOpaqueTexture` / `SampleSceneColor`）|自动路由至 VFX-IR v1.1 `vfx_refract.gdshader` 并锁定 `render_priority <= -2`|避免透明折射盘渲染成不透明灰片。|
+|Fresnel / 边缘光护盾材质（`_FresnelPower` / `_RimIntensity` / `_FresnelInvert`）|映射至 `vfx_uber.gdshader` / `vfx_uberfxsg.gdshader` 的 Fresnel 边缘透射参数|球体/穹顶护盾保留透明中心与发光边缘，不糊成死白球。|
+|`TrailModule`（含 `m_Materials[1]` 拖尾材质槽）|发射伴生拖尾层（`layer_i_trail`，或 `m_RenderMode=5` 时直接为主层），使用 Godot 4 `GPUParticles3D.trail_enabled` + `RibbonTrailMesh`|映射 `ratio`、`lifetime`、`minVertexDistance`、`widthOverTrail`、`worldSpace` 与 `colorOverTrail`。|
+|`CustomDataModule`|在默认可靠模式下若材质为多槽溶解型则自动映射至 `custom_data_dissolve` 动态溶解曲线|任意非溶解自定义顶点流记录非阻塞警告；`--strict` 保持拦截。|
+|Birth / Death 子发射器|相对 `NodePath`、原生开始或结束事件|默认模式下超出单出边或单次 >32 粒时自动截断并记录近似，不阻断场景产出；`--strict` 保持拦截。|
+|纯 VFX Graph（零 `ParticleSystem`）|直接返回 `blocked`（退出码 `2`）|无可用粒子层时不生成空壳场景。|
 
 ## 核心库与诊断约定
 

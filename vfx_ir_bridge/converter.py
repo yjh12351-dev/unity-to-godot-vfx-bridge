@@ -145,12 +145,34 @@ def _report(ir, folder, rendered):
     source = ir['source']
     issues = ir['runtime_contracts']
     blocking = blocking_contracts(issues)
+    warnings = [dict(layer=c['layer'], kind=c['kind'], detail=c['detail'])
+                for c in issues if c.get('on_missing') == 'preview_only']
     approx = source['approximations'] + rendered.get('approximations', [])
-    return dict(format=1, direction=_direction(source['profile']), status='blocked' if blocking else 'converted',
+    if blocking:
+        status = 'blocked'
+    elif warnings:
+        status = 'ok_with_warnings'
+    else:
+        status = 'converted'
+    hints = {}
+    raw_hints = rendered.get('shader_hints', {})
+    for layer in ir['layers']:
+        lid = layer['id']
+        entry = dict(raw_hints.get(lid, {}))
+        layer_approx = [row['detail'] for row in approx if row.get('layer') == lid]
+        layer_warns = [row['detail'] for row in warnings if row.get('layer') == lid]
+        if layer_approx:
+            entry['approximations'] = layer_approx
+        if layer_warns:
+            entry['warnings'] = layer_warns
+        if entry:
+            hints[lid] = entry
+    return dict(format=1, direction=_direction(source['profile']), status=status,
                 effect=ir['id'], scene=None if blocking else 'effect.tscn', ir_digest=fingerprint(ir),
                 prefab_sha256=source['prefab_sha256'], mapped_modules=source['mapped_modules'],
                 native_properties=rendered.get('mapped', {}), nodes=rendered.get('nodes', {}),
-                approximations=approx, runtime_contracts=issues, assets=ir['resources'],
+                approximations=approx, warnings=warnings, shader_translation_hints=hints,
+                runtime_contracts=issues, assets=ir['resources'],
                 files_sha256=inventory(folder),
                 scope='Conversion only. No native comparison, rights clearance or visual approval.')
 
@@ -168,7 +190,7 @@ def _dependencies(folder):
     return len(refs)
 
 
-def _emit(ir, folder):
+def _emit(ir, folder, *, strict=False):
     from adapters.godot4.native_emitter import emit_native
     # Canonicalize before scene emission, including order-dependent mapping diagnostics.
     ir = json.loads(json.dumps(ir, sort_keys=True, allow_nan=False))
@@ -178,10 +200,11 @@ def _emit(ir, folder):
     validate(ir, folder, require_complete=False)
     rendered = {}
     if not blocking_contracts(ir['runtime_contracts']):
-        rendered = emit_native(ir, folder)
+        rendered = emit_native(ir, folder, strict=strict)
         for row in rendered.get('contracts', []):
             ir['runtime_contracts'].append(dict(id='export_gap_'+str(len(ir['runtime_contracts'])),
-                layer=row['layer'], kind=row['kind'], detail=row['detail'], status='unverified', on_missing='block'))
+                layer=row['layer'], kind=row['kind'], detail=row['detail'], status='unverified',
+                on_missing='block' if strict else 'preview_only'))
         if blocking_contracts(ir['runtime_contracts']):
             (folder / 'effect.tscn').unlink(missing_ok=True)
         else:
@@ -196,7 +219,7 @@ def _emit(ir, folder):
     return report
 
 
-def convert(prefab: Path, unity_root: Path, target: Path, *, name=None, urp_root=None):
+def convert(prefab: Path, unity_root: Path, target: Path, *, name=None, urp_root=None, strict=False):
     """Never import into the user's Unity project, merge with an old folder, or run source code."""
     prefab, base = safe_path(prefab), safe_path(unity_root)
     target = _bundle_path(target)
@@ -225,20 +248,21 @@ def convert(prefab: Path, unity_root: Path, target: Path, *, name=None, urp_root
         staged = bundle.lstat()
         _unchanged(prefab, source)
         try:
-            ir = parse_prefab(prefab, base, asset_dir=bundle, urp_root=urp_root)
+            ir = parse_prefab(prefab, base, asset_dir=bundle, urp_root=urp_root, strict=strict)
         except UnsupportedPrefab as exc:
             gap = dict(id='no_shuriken', layer=None, kind='unsupported_module', status='missing', on_missing='block',
                        detail=str(exc))
             report = dict(format=1, direction='unity_shuriken_to_godot4', status='blocked', scene=None,
                           prefab_sha256=sha256(read_limited(prefab)).hexdigest(), mapped_modules={},
-                          native_properties={}, nodes={}, approximations=[], runtime_contracts=[gap], assets=[], files_sha256={})
+                          native_properties={}, nodes={}, approximations=[], warnings=[], shader_translation_hints={},
+                          runtime_contracts=[gap], assets=[], files_sha256={})
             _unchanged(bundle, staged)
             save_json(safe_path(bundle / REPORT), report)
         else:
             _unchanged(bundle, staged)
             if name:
                 ir['id'] = name
-            report = _emit(ir, bundle)
+            report = _emit(ir, bundle, strict=strict)
         for attempt in range(6):
             if inventory(bundle) != report['files_sha256'] or _read(bundle / REPORT) != report:
                 raise ValueError('Staged files changed during conversion')

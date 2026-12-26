@@ -201,7 +201,7 @@ class UnityTests(unittest.TestCase):
         self.assertEqual(layer['motion']['gravity_modifier'], .5)
         self.assertIn('flipbook', app['material'])
         with self.assertRaisesRegex(ValueError, 'Unresolved runtime contracts'):
-            unity.emit(ir, self.project)
+            unity.emit(unity.parse(prefab, strict=True), self.project)
         self.assertFalse(self.project.exists())
 
     def test_shape_codes_and_continuous_emission(self):

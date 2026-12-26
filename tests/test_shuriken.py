@@ -360,7 +360,7 @@ class ShurikenTests(unittest.TestCase):
         self.texture.write_bytes(b'invalid')
         self.prefab.write_text(PREFAB.replace('  NoiseModule:', '  TrailModule: {enabled: 1}\n  NoiseModule:')+
                                '--- !u!114 &99\nMonoBehaviour: {m_Enabled: 1}\n')
-        ir = parse_prefab(self.prefab, asset_dir=self.out)
+        ir = parse_prefab(self.prefab, asset_dir=self.out, strict=True)
         self.assertFalse(ir['resources'])
         self.assertEqual({c['kind'] for c in ir['runtime_contracts']}, {'external_resource', 'driver', 'unsupported_module'})
         self.prefab.write_text('--- !u!2083052967 &1\nVisualEffect: {m_Enabled: 1}\n')

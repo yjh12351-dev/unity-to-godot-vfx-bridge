@@ -100,6 +100,10 @@
             "distortion_chromatic": 0.22,
             "distortion_enabled": 1.0,
             "distortion_strength": 0.055,
+            "fresnel_intensity": 1.0,
+            "fresnel_invert": 0.0,
+            "fresnel_power": 0.0,
+            "intensity": 1.0,
             "main_uv_offset": [
               0.0,
               0.0
@@ -342,6 +346,10 @@
             "distortion_chromatic": 0.22,
             "distortion_enabled": 0.0,
             "distortion_strength": 0.0,
+            "fresnel_intensity": 1.0,
+            "fresnel_invert": 0.0,
+            "fresnel_power": 0.0,
+            "intensity": 1.0,
             "main_uv_offset": [
               0.0,
               0.0

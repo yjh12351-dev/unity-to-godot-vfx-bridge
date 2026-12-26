@@ -8,10 +8,17 @@
 
 [English](README.md) · [下载最新发行版](https://github.com/yjh12351-dev/unity-to-godot-vfx-bridge/releases/latest) · [参数映射表](docs/engine_mapping_matrix.md) · [架构设计](docs/architecture.md) · [验证规范与口径](docs/verification_policy.md) · [排错指南](docs/troubleshooting.md)
 
-**离线将 Unity 2022.3 的 Force Text Shuriken 粒子预制体转换为原生可编辑的 Godot 4 `GPUParticles3D` 场景**——纯本地数据解析，无需启动 Unity；遇到不支持的 ShaderGraph、脚本驱动或模块时通过 `runtime_contracts` 明确拦截，绝不静默丢层。
+**离线将 Unity 2022.3 的 Force Text Shuriken 粒子预制体转换为原生可编辑的 Godot 4 `GPUParticles3D` 场景（VFX-IR v1.1）**——纯本地静态数据解析（YAML / 材质 / `.shader` / `.shadergraph` / FBX / 贴图），无需启动 Unity；默认以可靠离线模式直接产出可运行场景并透明披露逐层近似与告警（`warnings` + `shader_translation_hints`），同时提供 `--strict` 严格拦截模式供 CI 审计使用。
 
 ![MagicRing_CC0 Unity 与 Godot 双端对比](examples/cc0-demo-vfx/MagicRing_CC0/evidence/comparison.png)
 *`MagicRing_CC0` 程序化确定性对照例 — Godot 4.7.2 Forward+ 对比团结/Unity 2022.3.62t19 Direct3D11（**L1–L5 全通**，`mask_iou >= 0.9956`、`aabb_iou >= 0.999999`、`color_error <= 0.0014`）。真实 Shuriken 预制体转换例见下方[实机双引擎对比](#真实-shuriken-预制体转换例)。*
+
+## 可靠离线模式与 Unity → VFX-IR v1.1 升级亮点
+
+- **默认可靠转换 + 显式 `--strict` 门禁**：默认模式下不再因常见自定义 `.shader`/`.shadergraph`、多槽贴图、`m_Parent` 变体、伴生 `MonoBehaviour`/`Animator`、`CustomDataModule` 或 `simulationSpeed`/`prewarm` 而拒绝出场景（退出码 `0`，状态 `converted` 或 `ok_with_warnings`，附带逐层 `shader_translation_hints` 与 `warnings`）；传入 `--strict`（`strict=True`）即可恢复原 fail-closed 契约拦截（退出码 `2`，不写 `effect.tscn`）。
+- **纯静态 `.shader` / `.shadergraph` 与 `m_Parent` 分析（零 HLSL 执行）**：静态提取 `Blend` / `Cull` / `ZWrite`、Legacy `2.0 * _TintColor`、`.shadergraph` 混合模式与 `m_Parent` 继承链；保留 Linear HDR 色彩（>1.0）并对无透明通道 RGB 贴图自动启用 `straight_white_alpha`（亮度转 Alpha），杜绝灰暗混合与纯色方块。
+- **直连 VFX-IR v1.1 + Godot 4 原生图元**：自动将 `GrabPass`/`_CameraOpaqueTexture` 畸变层映射为 `vfx_refract.gdshader`（`render_priority <= -2`），为 `vfx_uber.gdshader` / `vfx_uberfxsg.gdshader` 增加 HDR `EMISSION` 与 Fresnel/边缘光护盾参数，将 `TrailModule`（含 `m_Materials[1]`）转为 Godot 4 `RibbonTrailMesh` 拖尾层，并将 `simulationSpeed`/`prewarm` 映射至 `speed_scale`/`preprocess`。
+- **纯 Python `.fbx` 静态网格解析 + `.fbx.meta` 米制归一化**：内置 FBX 7.x 二进制/ASCII 解析器，自动结合 `UnitScaleFactor`、Z-up 轴转换与 `.fbx.meta`（`globalScale`/`useFileScale`/`fileScale`）归一化为标准米制 OBJ，无需任何外部二进制依赖。
 
 ## `v0.4.0` 更新亮点
 
@@ -44,8 +51,8 @@ python -B -m vfx_ir_bridge verify ../my-arcane
 ## 给 AI Agent 接入
 
 - **最小校验入口**：在仓库根目录直接跑 `python -B -m unittest discover -s tests -q`（130 项离线测试）或 `python -B -m vfx_ir_bridge convert ...` + `verify <输出目录>`。
-- **退出码契约**：`0` = 转换成功 · `2` = 合同拦截（含显式 `runtime_contracts`）· `1` = 输入或 IO 错误。
-- **遇 `exit 2` 处理**：必须读取 `conversion_report.json` 中的 `runtime_contracts` 并如实上报被拦截的模块/着色器，严禁静默丢层或瞎猜未支持属性。
+- **退出码契约**：`0` = 转换成功（默认模式下 `converted` 或 `ok_with_warnings`）· `2` = 拦截（纯 VFX Graph 等零粒子层输入，或 `--strict` 模式下存在未解决契约）· `1` = 输入或 IO 错误。
+- **诊断信息**：始终读取 `conversion_report.json` 中的 `warnings`、`approximations`、`shader_translation_hints` 与 `runtime_contracts`，即可明确每层选用的 Godot 着色器图元（`unity` / `uberfxsg` / `refraction` / `parallax_decal` / `fresnel` / `trail`）及近似细节。
 - **参考文档**：[参数映射表](docs/engine_mapping_matrix.md) · [着色器移植指南](adapters/prompts/shader_translation.md) · [验证规范与口径](docs/verification_policy.md)。
 
 ## 实机双引擎对比与预览
@@ -93,7 +100,7 @@ python -B -m vfx_ir_bridge verify ../my-arcane
 
 | 命令 | 用途 |
 |---|---|
-| `python -B -m vfx_ir_bridge convert <Effect.prefab> --unity-root <Assets> --name <名称> --to godot -o <输出目录>` | 离线转换 Shuriken 预制体（`0`=成功，`2`=合同拦截，`1`=输入错误） |
+| `python -B -m vfx_ir_bridge convert <Effect.prefab> --unity-root <Assets> --name <名称> --to godot [--strict] -o <输出目录>` | 离线转换 Shuriken 预制体（`0`=成功或带警告转换，`2`=`--strict` 合同拦截或无粒子层，`1`=输入错误） |
 | `python -B -m vfx_ir_bridge verify <输出目录> [--godot]` | 校验转换产物的 IR、散列、资源闭包、确定性重建及可选 Godot 4 加载 |
 | `python -B -m scripts.check_examples [--new-root <外部目录>]` | 校验六组原创 CC0 示例重建一致性（或导出可编辑预览副本） |
 | `python -B -m unittest discover -s tests -q` | 运行离线单元测试套件（130 项测试） |

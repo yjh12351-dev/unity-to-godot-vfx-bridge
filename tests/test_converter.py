@@ -48,11 +48,22 @@ class ConversionTests(unittest.TestCase):
 
     def test_unresolved_driver_and_graph_do_not_create_scenes(self):
         content = self.prefab.read_bytes()
-        for name, data in [('driver', content + b'\n--- !u!114 &998\nMonoBehaviour: {m_Enabled: 1}\n'),
-                           ('graph', b'--- !u!2083052967 &1\nVisualEffect: {m_Enabled: 1}\n')]:
+        # Default reliable mode converts sibling MonoBehaviour with warnings and runnable scene.
+        self.prefab.write_bytes(content + b'\n--- !u!114 &998\nMonoBehaviour: {m_Enabled: 1}\n')
+        rel_dest = self.out / 'driver_reliable'
+        code, result = self.cli('convert', self.prefab, '--unity-root', self.assets, '-o', rel_dest)
+        self.assertEqual((code, result['status']), (0, 'ok_with_warnings'))
+        self.assertTrue((rel_dest / 'effect.tscn').is_file())
+        self.assertEqual(self.cli('verify', rel_dest)[0], 0)
+
+        # Explicit --strict preserves fail-closed blocking; VFX Graph-only always blocks.
+        for name, data, extra in [
+            ('driver', content + b'\n--- !u!114 &998\nMonoBehaviour: {m_Enabled: 1}\n', ('--strict',)),
+            ('graph', b'--- !u!2083052967 &1\nVisualEffect: {m_Enabled: 1}\n', ()),
+        ]:
             self.prefab.write_bytes(data)
             dest = self.out / name
-            code, result = self.cli('convert', self.prefab, '--unity-root', self.assets, '-o', dest)
+            code, result = self.cli('convert', self.prefab, '--unity-root', self.assets, *extra, '-o', dest)
             self.assertEqual((code, result['status']), (2, 'blocked'))
             self.assertTrue(result['runtime_contracts'])
             self.assertFalse((dest / 'effect.tscn').exists())
@@ -79,7 +90,10 @@ class ConversionTests(unittest.TestCase):
         meta.rename(shader.with_suffix('.shader.meta'))
         manifest = package / 'package.json'
         manifest.write_text(json.dumps(dict(name=PACKAGE, version='14.2.0-t1')), encoding='utf8')
-        self.assertEqual(convert(self.prefab, self.assets, self.out)['status'], 'blocked')
+        self.assertEqual(convert(self.prefab, self.assets, self.out, strict=True)['status'], 'blocked')
+        rel = convert(self.prefab, self.assets, self.root / 'reliable_no_urp')
+        self.assertEqual(rel['status'], 'ok_with_warnings')
+        self.assertTrue((self.root / 'reliable_no_urp' / 'effect.tscn').is_file())
         result = convert(self.prefab, self.assets, self.root / 'resolved', urp_root=package)
         self.assertEqual(result['status'], 'converted')
         self.assertTrue(any('URP unlit' in row['detail'] for row in result['approximations']))

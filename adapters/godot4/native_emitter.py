@@ -18,6 +18,7 @@ HERE = Path(__file__).parent
 ZERO = (0, 0, 0)
 EVENT = {'birth': (4, 'start'), 'death': (2, 'end'), 'collision': (3, 'collision')}
 BLEND = {'alpha': 'blend_mix', 'add': 'blend_add', 'premultiplied': 'blend_premul_alpha', 'multiply': 'blend_mul'}
+CULL = {'disabled': 'cull_disabled', 'back': 'cull_back', 'front': 'cull_front'}
 ALIGN = {'local': 0, 'view': 1, 'velocity': 2, 'vertical': 3, 'horizontal': 4, 'world': 5, 'facing': 6}
 REFRACT_MODE = {'radial': 0, 'directional': 1, 'flow': 2, 'glitch': 3, 'glass': 4}
 COLLISION_MODE = {'rigid': 1, 'hide_on_contact': 2}
@@ -240,6 +241,11 @@ def _shape(scene, sh, p, note):
         if sh.get('launch_spread_deg') is not None:
             p['spread'] = float(sh['launch_spread_deg'])
         return
+    if kind == 'mesh':
+        # Reliable fallback when mesh surface emission is converted without a native surface sampler.
+        radius = radius if radius > 1e-4 else 0.5
+        kind = 'sphere'
+        note('Mesh surface emission approximated by spherical volume sampling')
     if kind in ('box', 'edge'):
         half = np.array(sh.get('box_size_m', [1]*3)) / 2 if kind == 'box' else [radius, 0, 0]
         p.update(emission_shape=3, emission_box_extents=_v(abs(rotation) @ half))
@@ -470,14 +476,17 @@ def _draw_uberfx(scene, layer, note):
                 export_mesh(source, dest)
             mesh = scene.ext('Mesh', uri)
         else:
-            kind = r['builtin_mesh']
+            kind = r.get('builtin_mesh', 'quad')
             mesh = scene.sub({'cube': 'BoxMesh', 'sphere': 'SphereMesh', 'capsule': 'CapsuleMesh',
                               'cylinder': 'CylinderMesh', 'plane': 'PlaneMesh', 'quad': 'QuadMesh'}[kind])
 
     blend = mat['blend']
+    cull = mat.get('cull', 'disabled')
     depth = 'depth_draw_always' if r['depth_write'] else 'depth_draw_never'
     shader = (HERE / 'vfx_uberfxsg.gdshader').read_text('utf8')
     shader = shader.replace('blend_mix', BLEND[blend]).replace('depth_draw_never', depth)
+    if cull in ('back', 'front'):
+        shader = shader.replace('cull_disabled', CULL[cull])
     align = 'local' if (is_mesh or is_trail) else r.get('alignment', 'view')
     if not is_mesh and not is_trail and (r['kind'] == 'stretched' or layer['shape']['align_to_direction']):
         align = 'velocity'
@@ -540,6 +549,12 @@ def _draw_uberfx(scene, layer, note):
         arc_softness=number('arc_softness', 0.14),
         arc_radial_boost=number('arc_radial_boost', 0.0),
     )
+    if 'intensity' in params_raw and abs(number('intensity', 1.0) - 1.0) > 1e-5:
+        params['intensity'] = number('intensity', 1.0)
+    if number('fresnel_power', 0.0) > 1e-4:
+        params['fresnel_power'] = number('fresnel_power', 0.0)
+        params['fresnel_intensity'] = number('fresnel_intensity', 1.0)
+        params['fresnel_invert'] = number('fresnel_invert', 0.0)
     if isinstance(params_raw.get('outer_tint_color'), (list, tuple)) and len(params_raw['outer_tint_color']) >= 3:
         ot = list(params_raw['outer_tint_color'])
         if len(ot) == 3:
@@ -565,7 +580,8 @@ def _draw_uberfx(scene, layer, note):
                                     f'uniform sampler2D {uniform} :')
     encodings = tuple(asset['encoding'] for asset in slot_assets.values())
     encoding = encodings[0] if len(set(encodings)) == 1 else '_'.join(encodings)
-    filename = f'vfx_uberfxsg_{blend}_{int(r["depth_write"])}_{encoding}.gdshader'
+    cull_tag = f'_cull{cull}' if cull in ('back', 'front') else ''
+    filename = f'vfx_uberfxsg_{blend}_{int(r["depth_write"])}_{encoding}{cull_tag}.gdshader'
     raw_priority = mat.get('render_priority', r['priority'])
     priority = min(127, max(-128, int(raw_priority)))
     if priority != raw_priority:
@@ -598,7 +614,7 @@ def _mesh_pass(scene, layer):
             dest.parent.mkdir(parents=True, exist_ok=True)
             export_mesh(source, dest)
         return scene.ext('Mesh', uri), is_mesh
-    kind = r['builtin_mesh']
+    kind = r.get('builtin_mesh', 'quad')
     return scene.sub({'cube': 'BoxMesh', 'sphere': 'SphereMesh', 'capsule': 'CapsuleMesh',
                       'cylinder': 'CylinderMesh', 'plane': 'PlaneMesh', 'quad': 'QuadMesh'}[kind]), is_mesh
 
@@ -881,28 +897,49 @@ def _draw(scene, layer, note, special_priority=None):
                 export_mesh(source, dest)
             mesh = scene.ext('Mesh', uri)
         else:
-            kind = r['builtin_mesh']
+            kind = r.get('builtin_mesh', 'quad')
             mesh = scene.sub({'cube': 'BoxMesh', 'sphere': 'SphereMesh', 'capsule': 'CapsuleMesh',
                               'cylinder': 'CylinderMesh', 'plane': 'PlaneMesh', 'quad': 'QuadMesh'}[kind])
     blend = mat['blend']
+    cull = mat.get('cull', 'disabled')
     depth = 'depth_draw_always' if r['depth_write'] else 'depth_draw_never'
     shader = (HERE / 'vfx_uber.gdshader').read_text('utf8')
     shader = shader.replace('blend_mix', BLEND[blend]).replace('depth_draw_never', depth)
+    if cull in ('back', 'front'):
+        shader = shader.replace('cull_disabled', CULL[cull])
     if blend == 'add':
-        shader = shader.replace('ALPHA = opacity;', 'ALPHA = src_alpha ? opacity : 1.0;')
+        shader = shader.replace(
+            'ALBEDO = rgb;\n    EMISSION = rgb;\n    ALPHA = opacity;',
+            'if (!src_alpha) {\n        rgb *= opacity;\n    }\n    ALBEDO = rgb;\n    EMISSION = rgb;\n    ALPHA = src_alpha ? opacity : 1.0;',
+        )
     elif blend == 'premultiplied':
-        shader = shader.replace('ALBEDO = rgb;', 'ALBEDO = rgb * opacity;')
+        shader = shader.replace(
+            'ALBEDO = rgb;\n    EMISSION = rgb;',
+            'rgb *= opacity;\n    ALBEDO = rgb;\n    EMISSION = rgb;',
+        )
     elif blend == 'multiply':
-        shader = shader.replace('ALBEDO = rgb;', 'ALBEDO = mix(vec3(1.0), rgb, opacity);')
+        shader = shader.replace(
+            'ALBEDO = rgb;\n    EMISSION = rgb;',
+            'rgb = mix(vec3(1.0), rgb, opacity);\n    ALBEDO = rgb;\n    EMISSION = vec3(0.0);',
+        )
         note('Multiply fades to white with particle opacity')
     align = 'local' if (is_mesh or is_trail) else r.get('alignment', 'view')
     if not is_mesh and not is_trail and (r['kind'] == 'stretched' or layer['shape']['align_to_direction']):
         align = 'velocity'
+    params_raw = mat.get('parameters') if isinstance(mat.get('parameters'), dict) else {}
     params = dict(alignment=ALIGN[align], lifetime=layer['emission']['lifetime_s'],
                   mesh_size=_v([width, height, width] if is_mesh else [1]*3),
                   pivot=_v(r['pivot'] if is_mesh else np.array(r['pivot']) * [width, height, 1]),
                   atlas=_v(mat.get('atlas', [1, 1])), src_alpha=mat.get('src_alpha', True),
                   texture_premultiplied=mat.get('texture_premultiplied', False), dissolve=mat.get('dissolve', 0))
+    if 'intensity' in params_raw and abs(float(params_raw['intensity']) - 1.0) > 1e-5:
+        params['intensity'] = float(params_raw['intensity'])
+    if mat.get('straight_white_alpha') or float(params_raw.get('straight_white_alpha', 0.0)) > 0.5:
+        params['straight_white_alpha'] = 1.0
+    if float(params_raw.get('fresnel_power', 0.0)) > 1e-4:
+        params['fresnel_power'] = float(params_raw['fresnel_power'])
+        params['fresnel_intensity'] = float(params_raw.get('fresnel_intensity', 1.0))
+        params['fresnel_invert'] = float(params_raw.get('fresnel_invert', 0.0))
     for key in ('uv_scale', 'uv_offset', 'uv_scroll'):
         if key in mat:
             params[key] = _v(mat[key])
@@ -917,7 +954,8 @@ def _draw(scene, layer, note, special_priority=None):
         encoding = texture['encoding']
         if encoding != 'srgb':
             shader = shader.replace('source_color, ', '')
-    filename = f'vfx_{blend}_{int(r["depth_write"])}_{encoding}.gdshader'
+    cull_tag = f'_cull{cull}' if cull in ('back', 'front') else ''
+    filename = f'vfx_{blend}_{int(r["depth_write"])}_{encoding}{cull_tag}.gdshader'
     priority = min(127, max(-128, r['priority']))
     if priority != r['priority']:
         note('Render priority clamped to Godot range')
@@ -942,6 +980,10 @@ def _timing(scene, e, child, note):
     awake = e.get('play_on_awake', True)
     timing = dict(amount=min(count, capacity), lifetime=life, one_shot=not loop, emitting=awake,
                   explosiveness=1, fixed_fps=60, interpolate=False)
+    if 'speed_scale' in e and abs(float(e['speed_scale']) - 1.0) > 1e-6:
+        timing['speed_scale'] = float(e['speed_scale'])
+    if float(e.get('preprocess_s', 0.0)) > 1e-6:
+        timing['preprocess'] = float(e['preprocess_s'])
     if child:
         if start or loop:
             note('Sub-emitter timing follows parent events without its own delay or loop')
@@ -976,6 +1018,42 @@ def _timing(scene, e, child, note):
     return timing
 
 
+def _shader_hint(layer):
+    mat = layer['appearance']['material']
+    r = layer['renderer']
+    params = mat.get('parameters') if isinstance(mat.get('parameters'), dict) else {}
+    fresnel_active = float(params.get('fresnel_power', 0.0)) > 1e-4
+    if mat.get('parallax_decal'):
+        primitive = 'parallax_decal'
+    elif mat.get('refraction'):
+        primitive = 'refraction'
+    elif _is_trail_layer(r):
+        primitive = 'trail'
+    elif fresnel_active:
+        primitive = 'fresnel'
+    elif is_uberfxsg(mat):
+        primitive = 'uberfxsg'
+    else:
+        primitive = 'unity'
+    hint = dict(
+        shader_primitive=primitive,
+        blend=mat['blend'],
+        cull=mat.get('cull', 'disabled'),
+        depth_write=bool(r['depth_write']),
+    )
+    if fresnel_active:
+        hint['fresnel_power'] = float(params['fresnel_power'])
+    if mat.get('straight_white_alpha') or float(params.get('straight_white_alpha', 0.0)) > 0.5:
+        hint['straight_white_alpha'] = True
+    if 'intensity' in params and abs(float(params['intensity']) - 1.0) > 1e-5:
+        hint['intensity'] = float(params['intensity'])
+    if mat.get('refraction'):
+        hint['refraction_mode'] = mat['refraction']['mode']
+    if _is_trail_layer(r):
+        hint['trail_shape'] = (r.get('trail') or {}).get('shape', 'ribbon')
+    return hint
+
+
 def emit_native(
     ir: dict,
     bundle: Path,
@@ -983,32 +1061,62 @@ def emit_native(
     scene_rel_path: str = 'effect.tscn',
     resource_prefix: str = '',
     shader_dir: str = '',
+    strict: bool = False,
 ) -> dict:
     """Write a Godot 4 particle scene and its dependencies. Return paths relative to Effect."""
     layers = {l['id']: l for l in ir['layers']}
     paths, rotations, children = {}, {}, set()
-    result = dict(nodes=paths, mapped={}, approximations=[], contracts=[])
+    active_links = {}
+    result = dict(nodes=paths, mapped={}, approximations=[], contracts=[], shader_hints={})
     for name, layer in layers.items():
         if not re.fullmatch('[A-Za-z][A-Za-z0-9_-]*', name):
             raise ValueError('Invalid emitter id')
         def block(kind, detail):
             result['contracts'].append(dict(layer=name, kind=kind, detail=detail))
-        if layer['shape']['kind'] == 'mesh':
+        if layer['shape']['kind'] == 'mesh' and strict:
             block('target_mesh', 'Mesh surface emission requires a surface sampler')
         if 'shader' in layer['appearance']['material']:
-            block('unsupported_module', 'Custom source shader requires a material translation')
+            if strict:
+                block('unsupported_module', 'Custom source shader requires a material translation')
+            else:
+                result['approximations'].append(dict(layer=name, detail='Custom source shader approximated by native Godot shader template'))
         if len(layer['sub_emitters']) > 1:
-            block('unsupported_module', 'GPUParticles3D supports one outgoing sub-emitter')
+            if strict:
+                block('unsupported_module', 'GPUParticles3D supports one outgoing sub-emitter')
+            else:
+                result['approximations'].append(dict(layer=name, detail='Additional outgoing sub-emitters omitted; GPUParticles3D supports one'))
+        chosen_link = None
         for link in layer['sub_emitters']:
+            bad = False
             if link['event'] in ('collision', 'trigger'):
-                block('collider', 'Contact events require a collision host')
+                if strict:
+                    block('collider', 'Contact events require a collision host')
+                else:
+                    result['approximations'].append(dict(layer=name, detail='Contact sub-emitter skipped without collision host'))
+                bad = True
             if link.get('probability', 1) != 1:
-                block('driver', 'Probabilistic sub-emitter requires an event driver')
+                if strict:
+                    block('driver', 'Probabilistic sub-emitter requires an event driver')
+                else:
+                    result['approximations'].append(dict(layer=name, detail='Sub-emitter probability approximated as deterministic emit'))
             if link['layer'] in children:
-                block('driver', 'Shared sub-emitter requires independent event ownership')
+                if strict:
+                    block('driver', 'Shared sub-emitter requires independent event ownership')
+                else:
+                    result['approximations'].append(dict(layer=name, detail='Shared sub-emitter skipped; Godot requires unique child ownership'))
+                bad = True
             if link.get('count', 1) > 32:
-                block('driver', 'Sub-emitter burst exceeds the supported native event budget')
-            children.add(link['layer'])
+                if strict:
+                    block('driver', 'Sub-emitter burst exceeds the supported native event budget')
+                else:
+                    result['approximations'].append(dict(layer=name, detail='Sub-emitter burst count clamped to 32 for Godot GPUParticles3D'))
+            if not bad and chosen_link is None:
+                chosen_link = dict(link)
+                if chosen_link.get('count', 1) > 32:
+                    chosen_link['count'] = 32
+                children.add(chosen_link['layer'])
+        if chosen_link is not None:
+            active_links[name] = chosen_link
     if result['contracts']:
         return result
     order = list(TopologicalSorter({k: [l['parent']] if 'parent' in l else [] for k, l in layers.items()}).static_order())
@@ -1031,7 +1139,7 @@ def emit_native(
         def note(detail):
             result['approximations'].append(dict(layer=k, detail=detail))
         local = e.get('simulation_space', 'local') == 'local'
-        link = next(iter(layer['sub_emitters']), None)
+        link = active_links.get(k)
         is_trail = _is_trail_layer(r)
         mapped = ['GPUParticles3D', 'ParticleProcessMaterial', 'GradientTexture1D', 'CurveTexture',
                   'ShaderMaterial', layer['shape']['kind'], r['kind'], material['blend'], 'transform']
@@ -1071,6 +1179,7 @@ def emit_native(
         parent = paths.get(layer.get('parent'), '.')
         scene.nodes.append(_block(f'[node name="{k}" type="GPUParticles3D" parent="{parent}"]', props))
         result['mapped'][k] = mapped
+        result['shader_hints'][k] = _shader_hint(layer)
     cues = ir.get('companion_events') or []
     if cues:
         if 'CompanionCueEmitter' in layers:

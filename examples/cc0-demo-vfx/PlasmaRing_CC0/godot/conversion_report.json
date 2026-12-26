@@ -64,7 +64,7 @@
     "assets/db0ce3242911ed48ffbca63945b2158ceb21b839f802305d188733fe68258242.png": "db0ce3242911ed48ffbca63945b2158ceb21b839f802305d188733fe68258242",
     "effect.tscn": "cfa51f4ca4a6eb66fd1e028fb20d90b7eb681bcfbf2c25ddaae563707ac4f634",
     "ir.json": "d86d3df1cb8beceb78cc7e144d28d01c21f6977222823bcd0e3ccb4ee61aa77c",
-    "vfx_add_0_srgb.gdshader": "b8f90f638c038cfae2901d62d32b2f152b9cfc99ee12fe79c81c9dcab01ec45c"
+    "vfx_add_0_srgb.gdshader": "eaa8e03af92471156fdf0f3501a29a86b44ebdc2fd07cd127b4ac535062e75cc"
   },
   "format": 1,
   "ir_digest": "70830cfbe329c157b479d58ad2bf32df20db43b6e257a6bf0242196505986b3d",
@@ -126,5 +126,34 @@
   "runtime_contracts": [],
   "scene": "effect.tscn",
   "scope": "Conversion only. No native comparison, rights clearance or visual approval.",
-  "status": "converted"
+  "shader_translation_hints": {
+    "layer_0": {
+      "approximations": [
+        "Unlit shader mapped by main texture, vertex tint and blend properties only",
+        "Gradient keys assume sRGB colors and linear-light interpolation",
+        "circle samples 256 directed spawn points with native random selection",
+        "Phase, spacing and traversal speed use random native spawn order"
+      ],
+      "blend": "add",
+      "cull": "disabled",
+      "depth_write": false,
+      "shader_primitive": "unity"
+    },
+    "layer_1": {
+      "approximations": [
+        "Unlit shader mapped by main texture, vertex tint and blend properties only",
+        "Gradient keys assume sRGB colors and linear-light interpolation",
+        "circle samples 256 directed spawn points with native random selection",
+        "Phase, spacing and traversal speed use random native spawn order",
+        "Direction alignment follows current velocity on local Y",
+        "Velocity stretch uses a bounded speed ramp multiplied by current size"
+      ],
+      "blend": "add",
+      "cull": "disabled",
+      "depth_write": false,
+      "shader_primitive": "unity"
+    }
+  },
+  "status": "converted",
+  "warnings": []
 }

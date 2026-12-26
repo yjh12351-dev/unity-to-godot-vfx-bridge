@@ -59,11 +59,11 @@
     "assets/c9cb102d62c21604c34bf0665f72aad359d97d54f29c49f45e0ea3ee8a6fccc9.png": "c9cb102d62c21604c34bf0665f72aad359d97d54f29c49f45e0ea3ee8a6fccc9",
     "assets/d9ad11198ffcd0931c8a71db8c65ffb78128536071bcfe178e865f6d8f5e23d9.png": "d9ad11198ffcd0931c8a71db8c65ffb78128536071bcfe178e865f6d8f5e23d9",
     "effect.tscn": "dfb49adcda7e862c5cfb0d41f14be6c9506f9830cd2eba08d2775c9bb7fd7be3",
-    "ir.json": "a0bc87305e2a6b63688a9a30777a1611636dccdb5c70f1d6410f49c26e87451c",
-    "vfx_uberfxsg_add_0_srgb.gdshader": "fdd5f8e4bbbd0913a2fda9bcb62188ee193782f50e3ab658c56b017eb103be38"
+    "ir.json": "a689721a64a558da4232d5a5ac1bfbb0e8b2882cc69d28b9860c95a48f8239e3",
+    "vfx_uberfxsg_add_0_srgb.gdshader": "87f0b0fc9e7c185bdddedcf7f6ab795e6a68838ee8fd2077288df91e0883d01e"
   },
   "format": 1,
-  "ir_digest": "fe0155f882ebe0cf94b7a902d731f5f6a73d1ce79c37640952fd87be27346f22",
+  "ir_digest": "222608f2c3b25fa27e2f5114ff20135a3b0ef6f5d016bae269267e666f07d63a",
   "mapped_modules": {
     "layer_0": [
       "ColorModule",
@@ -125,5 +125,29 @@
   "runtime_contracts": [],
   "scene": "effect.tscn",
   "scope": "Conversion only. No native comparison, rights clearance or visual approval.",
-  "status": "converted"
+  "shader_translation_hints": {
+    "layer_0": {
+      "approximations": [
+        "Gradient keys assume sRGB colors and linear-light interpolation",
+        "circle samples 256 directed spawn points with native random selection",
+        "Phase, spacing and traversal speed use random native spawn order"
+      ],
+      "blend": "add",
+      "cull": "disabled",
+      "depth_write": false,
+      "shader_primitive": "uberfxsg"
+    },
+    "layer_1": {
+      "approximations": [
+        "Gradient keys assume sRGB colors and linear-light interpolation",
+        "sphere samples 256 directed spawn points with native random selection"
+      ],
+      "blend": "add",
+      "cull": "disabled",
+      "depth_write": false,
+      "shader_primitive": "uberfxsg"
+    }
+  },
+  "status": "converted",
+  "warnings": []
 }
