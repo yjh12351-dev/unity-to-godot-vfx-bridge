@@ -160,6 +160,8 @@ def validate(ir, root=None, bindings=None, require_complete=True, *, check_files
                 raise ValueError(f'{name}: trail width_m must be positive')
         if renderer['kind'] == 'ribbon' and ('mesh' in renderer or 'builtin_mesh' in renderer):
             raise ValueError(f'{name}: ribbon renderer cannot bind a static mesh')
+        if renderer['kind'] == 'none' and ('mesh' in renderer or 'builtin_mesh' in renderer):
+            raise ValueError(f'{name}: none renderer cannot bind a static mesh')
     for graph in (parents, events):
         try:
             list(TopologicalSorter(graph).static_order())

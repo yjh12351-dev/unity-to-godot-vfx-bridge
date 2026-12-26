@@ -44,6 +44,16 @@ _REFRACT_FLOAT_KEYS = (
     '_Refract', '_Refraction', '_RefractionStrength', '_HeatDistortion',
 )
 _FRESNEL_FLOAT_KEYS = ('_FresnelPower', '_Fresnel', '_RimPower', '_EdgePower', '_FresnelExponent')
+_FRESNEL_TOGGLE_KEYS_FOLDED = {
+    '_fresnel', '_usefresnel', '_use_fresnel', '_enablefresnel', '_enable_fresnel',
+    '_fresnelenabled', '_fresnel_enabled', '_rimenabled', '_use_rim', '_userim',
+    'p_usefresnel', '_fresnelon', '_fresnel_on', '_isenabled_fresnel',
+}
+_ALPHA_OVERRIDE_TOGGLE_KEYS_FOLDED = {
+    '_usealphaoverride', 'p_usealphaoverride', '_usemask', '_use_mask', '_enablemask',
+}
+_DEFAULT_PARTICLE_FILE_IDS = (10300, 10301, 10912)
+_DEFAULT_PARTICLE_PNG_CACHE: bytes | None = None
 _ALL_TEXTURE_ALIASES_FOLDED = {
     alias.casefold() for aliases in TEXTURE_ALIASES.values() for alias in aliases
 }
@@ -180,11 +190,60 @@ def reference_kind(ref, local_ids=(), external_guids=()):
     return BUILTINS.get(guid, 'external' if guid in external_guids else 'missing_external')
 
 
+def _finite_num(value, default=0.0):
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return float(default)
+    return num if math.isfinite(num) else float(default)
+
+
 def rgba(color):
     if 'rgba' in color:
         packed = int(color['rgba'])
         return [(packed >> shift & 255) / 255 for shift in (0, 8, 16, 24)]
-    return [float(color.get(k, 1)) for k in 'rgba']
+    return [_finite_num(color.get(k, 1), 1.0) for k in 'rgba']
+
+
+def _default_particle_png() -> bytes:
+    """Synthesize a deterministic 64x64 CC0 soft radial disc PNG for Unity Default-Particle."""
+    global _DEFAULT_PARTICLE_PNG_CACHE
+    if _DEFAULT_PARTICLE_PNG_CACHE is not None:
+        return _DEFAULT_PARTICLE_PNG_CACHE
+    size = 64
+    half = (size - 1) / 2.0
+    img = Image.new('RGBA', (size, size), (255, 255, 255, 0))
+    pixels = []
+    for y in range(size):
+        dy = (y - half) / half
+        for x in range(size):
+            dx = (x - half) / half
+            r2 = dx * dx + dy * dy
+            if r2 >= 1.0:
+                a = 0
+            else:
+                falloff = (1.0 - r2)
+                a = int(round(falloff * falloff * 255.0))
+            pixels.append((255, 255, 255, a))
+    img.putdata(pixels)
+    buf = BytesIO()
+    img.save(buf, format='PNG', optimize=False)
+    _DEFAULT_PARTICLE_PNG_CACHE = buf.getvalue()
+    return _DEFAULT_PARTICLE_PNG_CACHE
+
+
+def _material_keywords(mat) -> set[str]:
+    kws: set[str] = set()
+    raw_str = mat.get('m_ShaderKeywords')
+    if isinstance(raw_str, str):
+        for item in raw_str.split():
+            kws.add(item.casefold())
+    raw_list = mat.get('m_ValidKeywords')
+    if isinstance(raw_list, list):
+        for item in raw_list:
+            if isinstance(item, str):
+                kws.add(item.casefold())
+    return kws
 
 
 def _color_to_linear(rgb):
@@ -206,6 +265,7 @@ def _merge_material_docs(chain):
     merged = {}
     ints, floats, colors, tex_envs = {}, {}, {}, {}
     shader = None
+    keywords: list[str] = []
     for doc in chain:
         if not isinstance(doc, dict):
             continue
@@ -216,8 +276,13 @@ def _merge_material_docs(chain):
         floats.update(_saved_table(doc, 'm_Floats'))
         colors.update(_saved_table(doc, 'm_Colors'))
         tex_envs.update(_saved_table(doc, 'm_TexEnvs'))
+        for kw in _material_keywords(doc):
+            if kw not in keywords:
+                keywords.append(kw)
     if shader is not None:
         merged['m_Shader'] = shader
+    if keywords:
+        merged['m_ValidKeywords'] = keywords
     merged['m_SavedProperties'] = {
         'm_Ints': ints,
         'm_Floats': floats,
@@ -280,20 +345,30 @@ def parse_material(path: Path) -> dict:
 
 def _texture_info(path):
     data = read_limited(path, MAX_TEXTURE_BYTES)
-    formats = {'.png': 'PNG', '.jpg': 'JPEG', '.jpeg': 'JPEG', '.tga': 'TGA'}
+    formats = {
+        '.png': 'PNG',
+        '.jpg': 'JPEG',
+        '.jpeg': 'JPEG',
+        '.tga': 'TGA',
+        '.tif': 'TIFF',
+        '.tiff': 'TIFF',
+        '.bmp': 'BMP',
+        '.webp': 'WEBP',
+        '.psd': 'PSD',
+    }
     fmt = formats.get(path.suffix.lower())
     if not fmt:
         raise ValueError('Unknown image container')
     has_useful_alpha = False
     with Image.open(BytesIO(data), formats=[fmt]) as image:
-        if (max(image.size) > 8192 or image.width * image.height > 4096**2
+        if (max(image.size) > 8192 or image.width * image.height > 8192**2
                 or getattr(image, 'n_frames', 1) != 1):
             raise ValueError('Unsupported image dimensions or animation')
         if fmt == 'PNG':
             image.verify()
         else:
             image.load()
-            if fmt == 'TGA':
+            if fmt != 'JPEG':
                 rgba_img = image.convert('RGBA')
                 has_useful_alpha = rgba_img.getchannel('A').getextrema()[0] < 255
                 output = BytesIO()
@@ -367,31 +442,41 @@ class Assets:
         owners = {}
         malformed = set()
         entries = total = 0
-        pending = [self.root]
+        pending = [str(self.root)]
+        reparse_flag = getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0)
         while pending:
-            directory = safe_path(pending.pop())
+            directory = pending.pop()
             with os.scandir(directory) as children:
                 for child in children:
                     entries += 1
                     if entries > MAX_INDEX_ENTRIES:
                         raise ValueError('Asset index entry limit exceeded')
-                    meta = Path(child.path)
-                    info = _check_link(meta)
-                    if info is None:
-                        raise ValueError('Asset index changed during scan')
+                    try:
+                        info = child.stat(follow_symlinks=False)
+                    except FileNotFoundError:
+                        raise ValueError('Asset index changed during scan') from None
+                    flags = getattr(info, 'st_file_attributes', 0)
+                    if stat.S_ISLNK(info.st_mode) or (reparse_flag and (flags & reparse_flag)):
+                        raise ValueError('Symlink or reparse point in asset path')
                     if stat.S_ISDIR(info.st_mode):
-                        pending.append(meta)
+                        pending.append(child.path)
                         continue
                     if not child.name.lower().endswith('.meta'):
                         continue
-                    data = read_limited(meta, min(MAX_META_BYTES, MAX_ASSET_BYTES - total))
+                    limit = min(MAX_META_BYTES, MAX_ASSET_BYTES - total)
+                    if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
+                        raise ValueError('Expected a regular file within the input size limit')
+                    with open(child.path, 'rb') as stream:
+                        data = stream.read(limit + 1)
+                    if len(data) > limit:
+                        raise ValueError('Expected a regular file within the input size limit')
                     total += len(data)
                     matches = GUID.findall(data.decode('utf-8-sig'))
                     if len(matches) > 64:
                         raise ValueError('Metadata GUID limit exceeded')
-                    path = meta.with_suffix('')
+                    asset_path = Path(child.path[:-5])
                     for guid in set(match.lower() for match in matches):
-                        owners.setdefault(guid, []).append(path)
+                        owners.setdefault(guid, []).append(asset_path)
                     if len(matches) > 1:
                         malformed.update(match.lower() for match in matches)
 
@@ -486,6 +571,11 @@ class Assets:
                 renderer['builtin_mesh'] = 'quad'
 
     def texture(self, profile, ref, loss, slot='texture'):
+        if reference_kind(ref) in ('builtin_extra', 'builtin_default') and file_id(ref) in _DEFAULT_PARTICLE_FILE_IDS:
+            png_bytes = _default_particle_png()
+            profile[slot] = self._store('texture', png_bytes, 'png', 'srgb')
+            loss('Built-in Unity default particle texture approximated by procedural radial soft disc')
+            return True
         path = self.resolve(ref)
         if not path or file_id(ref) != 2800000:
             loss('Unresolved main texture or unsupported subasset', 'external_resource')
@@ -620,14 +710,31 @@ class Assets:
                 and 'flow' in slot_envs and main_env is None)
         )
 
-        # Detect Fresnel/Rim properties.
+        # Detect Fresnel/Rim properties while strictly respecting explicit boolean toggles.
+        keywords = _material_keywords(mat)
+        fresnel_toggle_off = False
+        fresnel_toggle_on = False
+        for k, raw_val in nums.items():
+            folded = str(k).casefold()
+            if folded in _FRESNEL_TOGGLE_KEYS_FOLDED:
+                val = _finite_num(raw_val, 0.0)
+                if val <= 0.5:
+                    fresnel_toggle_off = True
+                else:
+                    fresnel_toggle_on = True
         source_properties = {**nums, **colors}
         mapped_props = map_uberfx_properties(source_properties)
-        has_fresnel_prop = (
-            mapped_props.get('fresnel_power', 0.0) > 1e-4
-            or any(k in nums and float(nums[k]) > 1e-4 for k in _FRESNEL_FLOAT_KEYS)
-        )
-        has_fresnel = has_fresnel_prop or bool(shader_info and shader_info.get('has_fresnel'))
+        if fresnel_toggle_off:
+            for fk in ('fresnel_power', 'fresnel_intensity', 'fresnel_invert'):
+                mapped_props.pop(fk, None)
+            has_fresnel = False
+        else:
+            has_fresnel_prop = (
+                fresnel_toggle_on
+                or mapped_props.get('fresnel_power', 0.0) > 1e-4
+                or any(k in nums and _finite_num(nums[k], 0.0) > 1e-4 for k in _FRESNEL_FLOAT_KEYS)
+            )
+            has_fresnel = has_fresnel_prop or bool(shader_info and shader_info.get('has_fresnel'))
 
         # Auto-select uberfxsg whenever a non-refraction material uses multi-slot textures or multi-slot features.
         has_multi_slot_textures = any(slot in slot_envs for slot in ('detail_noise', 'alpha_override', 'flow'))
@@ -678,25 +785,38 @@ class Assets:
         main_has_alpha = None
         if main_env:
             main_has_alpha = self.texture(profile, main_env['m_Texture'], loss, 'texture')
-            profile['uv_scale'] = [float(main_env.get('m_Scale', {}).get(k, 1)) for k in 'xy']
-            profile['uv_offset'] = [float(main_env.get('m_Offset', {}).get(k, 0)) for k in 'xy']
+            profile['uv_scale'] = [_finite_num(main_env.get('m_Scale', {}).get(k, 1), 1.0) for k in 'xy']
+            profile['uv_offset'] = [_finite_num(main_env.get('m_Offset', {}).get(k, 0), 0.0) for k in 'xy']
         elif maps and not is_refraction:
             if not strict:
                 # Pick first valid texture slot as main texture fallback in reliable mode.
                 first_env = next(iter(maps.values()))
                 main_has_alpha = self.texture(profile, first_env['m_Texture'], loss, 'texture')
-                profile['uv_scale'] = [float(first_env.get('m_Scale', {}).get(k, 1)) for k in 'xy']
-                profile['uv_offset'] = [float(first_env.get('m_Offset', {}).get(k, 0)) for k in 'xy']
+                profile['uv_scale'] = [_finite_num(first_env.get('m_Scale', {}).get(k, 1), 1.0) for k in 'xy']
+                profile['uv_offset'] = [_finite_num(first_env.get('m_Offset', {}).get(k, 0), 0.0) for k in 'xy']
                 loss('Unrecognized texture slot name mapped to main texture fallback', 'external_resource')
             else:
                 loss('No recognized main texture slot', 'external_resource')
 
         # Stage secondary texture slots for uberfxsg and refraction materials.
+        alpha_override_disabled = any(
+            str(k).casefold() in _ALPHA_OVERRIDE_TOGGLE_KEYS_FOLDED and _finite_num(v, 0.0) <= 0.5
+            for k, v in nums.items()
+        )
         if use_uberfx or is_refraction:
             for slot in ('detail_noise', 'alpha_override', 'flow'):
                 env = slot_envs.get(slot)
                 if env:
                     self.texture(profile, env['m_Texture'], loss, slot)
+            if (
+                'alpha_override' in profile
+                and (
+                    alpha_override_disabled
+                    or (profile['alpha_override'] == profile.get('texture') and '_usealphaoverride' not in keywords)
+                )
+            ):
+                profile.pop('alpha_override', None)
+                mapped_props['alpha_override_enabled'] = 0.0
             if any(name.casefold() not in _ALL_TEXTURE_ALIASES_FOLDED for name in maps):
                 loss('Additional shader texture inputs require translation', 'external_resource')
             # Guard against uberfxsg without a main texture (e.g. noise-only custom material).
@@ -811,17 +931,17 @@ class Assets:
 
         if '_UVScroll' in colors and 'uv_scroll' not in profile:
             scroll = colors['_UVScroll']
-            profile['uv_scroll'] = [float(scroll.get(k, 0)) for k in ('xy' if 'x' in scroll else 'rg')]
+            profile['uv_scroll'] = [_finite_num(scroll.get(k, 0), 0.0) for k in ('xy' if 'x' in scroll else 'rg')]
         elif ('_ScrollX' in nums or '_ScrollY' in nums) and 'uv_scroll' not in profile:
-            profile['uv_scroll'] = [float(nums.get('_Scroll' + k, 0)) for k in 'XY']
+            profile['uv_scroll'] = [_finite_num(nums.get('_Scroll' + k, 0), 0.0) for k in 'XY']
         elif 'scroll_speed' in mapped_props and 'uv_scroll' not in profile:
             ss = mapped_props['scroll_speed']
             if tuple(ss) != (0.0, 0.0):
-                profile['uv_scroll'] = [float(ss[0]), float(ss[1])]
+                profile['uv_scroll'] = [_finite_num(ss[0], 0.0), _finite_num(ss[1], 0.0)]
         if '_Dissolve' in nums and 'dissolve' not in profile:
-            profile['dissolve'] = float(nums['_Dissolve'])
+            profile['dissolve'] = max(0.0, min(1.0, _finite_num(nums['_Dissolve'], 0.0)))
         elif 'dissolve_amount' in mapped_props and 'dissolve' not in profile and mapped_props['dissolve_amount'] > 0:
-            profile['dissolve'] = float(mapped_props['dissolve_amount'])
+            profile['dissolve'] = max(0.0, min(1.0, _finite_num(mapped_props['dissolve_amount'], 0.0)))
         if any(nums.get(k) for k in ('_SoftParticlesEnabled', '_CameraFadingEnabled',
                                      '_AlphaClip', '_FlipbookBlending', '_ColorMode')):
             loss('Material requires additional shader features', 'unsupported_module')

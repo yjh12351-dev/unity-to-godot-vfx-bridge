@@ -17,8 +17,17 @@ def _mode(value):
     return int(value.get('minMaxState', 0)) if isinstance(value, dict) else 0
 
 
+def _finite(value, default=0.0):
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return float(default)
+    return num if math.isfinite(num) else float(default)
+
+
 def _constant(value):
-    return [[0, float(value)], [1, float(value)]]
+    v = _finite(value, 0.0)
+    return [[0, v], [1, v]]
 
 
 def curve(value, loss, field, default=1):
@@ -36,30 +45,34 @@ def curve(value, loss, field, default=1):
         # TwoConstants is representable only for consumers with explicit IR
         # lower and upper scalar fields. Other consumers must block.
         loss(field + ' uses a randomized constant range', 'unsupported_module')
-        low = float(obj.get('minScalar', default))
-        high = float(obj.get('scalar', default))
+        low = _finite(obj.get('minScalar', default), default)
+        high = _finite(obj.get('scalar', default), default)
         return _constant(max(low, high))
     if mode == 0:
-        scalar = float(obj.get('scalar', default) if isinstance(value, dict) else default if value is None else value)
-        return _constant(scalar)
+        raw_scalar = obj.get('scalar', default) if isinstance(value, dict) else default if value is None else value
+        sval = _finite(raw_scalar, default)
+        if isinstance(raw_scalar, (int, float)) and not math.isfinite(float(raw_scalar)):
+            loss(field + ' had non-finite scalar; clamped to finite default')
+        return _constant(sval)
     keys = (obj.get('maxCurve') or {}).get('m_Curve') or []
     if not keys:
         loss(field + ' has no curve keys', 'unsupported_module')
         return _constant(default)
-    scale = float(obj.get('scalar', 1))
-    knots = sorted(keys, key=lambda k: float(k['time']))
-    values = {float(k['time']): [float(k['value'])*scale] for k in knots if 0 <= float(k['time']) <= 1}
+    scale = _finite(obj.get('scalar', 1), 1.0)
+    knots = sorted(keys, key=lambda k: _finite(k.get('time', 0), 0.0))
+    values = {_finite(k.get('time', 0), 0.0): [_finite(k.get('value', 0), 0.0)*scale]
+              for k in knots if 0 <= _finite(k.get('time', 0), 0.0) <= 1}
     if any(k.get('weightedMode') for k in knots):
         loss(field + ' treats weighted tangents as unweighted')
     sampled = False
     for left, right in zip(knots, knots[1:]):
-        a, b = float(left['time']), float(right['time'])
+        a, b = _finite(left.get('time', 0), 0.0), _finite(right.get('time', 0), 0.0)
         if b == a:
             loss(field + ' collapses coincident keys')
             continue
         if b < 0 or a > 1:
             continue
-        y0, y1 = float(left['value']), float(right['value'])
+        y0, y1 = _finite(left.get('value', 0), 0.0), _finite(right.get('value', 0), 0.0)
         slope = (y1-y0)/(b-a)
         m0 = float(left.get('outSlope', slope))
         m1 = float(right.get('inSlope', slope))
@@ -74,11 +87,11 @@ def curve(value, loss, field, default=1):
             y = y0
             if math.isfinite(m0) and math.isfinite(m1):
                 y += (y1-y0)*u*u*(3-2*u) + (b-a)*u*(1-u)*((1-u)*m0-u*m1)
-            values[t] = [scale*y]
+            values[t] = [_finite(scale*y, 0.0)]
     if sampled:
         loss(field + ' samples Hermite or stepped spans as piecewise linear segments')
     if not values:
-        values[0] = [scale*float(knots[0 if float(knots[0]['time']) > 1 else -1]['value'])]
+        values[0] = [_finite(scale*_finite(knots[0 if _finite(knots[0].get('time', 0), 0.0) > 1 else -1].get('value', 0), 0.0), 0.0)]
     return endpoints(values)
 
 
@@ -91,8 +104,25 @@ def scalar(value, default, loss, field):
 def bounds(value, default, loss, field):
     mode = _mode(value)
     if isinstance(value, dict) and mode == 3:
-        pair = float(value.get('minScalar', default)), float(value.get('scalar', default))
+        raw_lo = value.get('minScalar', default)
+        raw_hi = value.get('scalar', default)
+        lo = float(raw_lo) if isinstance(raw_lo, (int, float)) else _finite(raw_lo, default)
+        hi = float(raw_hi) if isinstance(raw_hi, (int, float)) else _finite(raw_hi, default)
+        if not (math.isfinite(lo) and math.isfinite(hi)):
+            if field == 'Lifetime':
+                return lo, hi
+            loss(field + ' had non-finite bounds; clamped to finite default')
+            lo, hi = _finite(lo, default), _finite(hi, default)
+        pair = (lo, hi)
         return min(pair), max(pair)
+    if isinstance(value, dict) and mode == 0 and field == 'Lifetime':
+        raw_hi = value.get('scalar', default)
+        if isinstance(raw_hi, (int, float)) and not math.isfinite(float(raw_hi)):
+            val = float(raw_hi)
+            return val, val
+    elif field == 'Lifetime' and isinstance(value, (int, float)) and not math.isfinite(float(value)):
+        val = float(value)
+        return val, val
     if isinstance(value, dict) and mode == 2:
         loss(field + ' uses randomized curves', 'unsupported_module')
     result = scalar(value, default, loss, field)
@@ -110,11 +140,11 @@ def gradient(obj, loss, field):
     for values, prefix, key in ((rgb, 'ctime', 'Color'), (alpha, 'atime', 'Alpha')):
         for i in range(int(grad.get(f'm_Num{key}Keys', 0))):
             color = rgba(grad[f'key{i}'])
-            t = float(grad[f'{prefix}{i}']) / 65535
-            values[t] = [srgb_to_linear(v) for v in color[:3]] if key == 'Color' else [color[3]]
+            t = max(0.0, min(1.0, _finite(grad[f'{prefix}{i}'], 0.0) / 65535))
+            values[t] = [srgb_to_linear(max(0.0, _finite(v, 0.0))) for v in color[:3]] if key == 'Color' else [max(0.0, min(1.0, _finite(color[3], 1.0)))]
     color = rgba(obj.get('maxColor', obj)) if not grad else [1]*4
-    return (endpoints(rgb or {0: [srgb_to_linear(v) for v in color[:3]]}),
-            endpoints(alpha or {0: [color[3]]}))
+    return (endpoints(rgb or {0: [srgb_to_linear(max(0.0, _finite(v, 0.0))) for v in color[:3]]}),
+            endpoints(alpha or {0: [max(0.0, min(1.0, _finite(color[3], 1.0)))]}))
 
 
 def appearance(ps, main, summary, profile, loss):

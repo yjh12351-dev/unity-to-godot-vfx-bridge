@@ -551,7 +551,7 @@ def _draw_uberfx(scene, layer, note):
     )
     if 'intensity' in params_raw and abs(number('intensity', 1.0) - 1.0) > 1e-5:
         params['intensity'] = number('intensity', 1.0)
-    if number('fresnel_power', 0.0) > 1e-4:
+    if is_mesh and number('fresnel_power', 0.0) > 1e-4:
         params['fresnel_power'] = number('fresnel_power', 0.0)
         params['fresnel_intensity'] = number('fresnel_intensity', 1.0)
         params['fresnel_invert'] = number('fresnel_invert', 0.0)
@@ -936,7 +936,7 @@ def _draw(scene, layer, note, special_priority=None):
         params['intensity'] = float(params_raw['intensity'])
     if mat.get('straight_white_alpha') or float(params_raw.get('straight_white_alpha', 0.0)) > 0.5:
         params['straight_white_alpha'] = 1.0
-    if float(params_raw.get('fresnel_power', 0.0)) > 1e-4:
+    if is_mesh and float(params_raw.get('fresnel_power', 0.0)) > 1e-4:
         params['fresnel_power'] = float(params_raw['fresnel_power'])
         params['fresnel_intensity'] = float(params_raw.get('fresnel_intensity', 1.0))
         params['fresnel_invert'] = float(params_raw.get('fresnel_invert', 0.0))
@@ -1022,8 +1022,11 @@ def _shader_hint(layer):
     mat = layer['appearance']['material']
     r = layer['renderer']
     params = mat.get('parameters') if isinstance(mat.get('parameters'), dict) else {}
-    fresnel_active = float(params.get('fresnel_power', 0.0)) > 1e-4
-    if mat.get('parallax_decal'):
+    renderer_disabled = r['kind'] == 'none' or (r.get('enabled', True) is False)
+    fresnel_active = r['kind'] == 'mesh' and float(params.get('fresnel_power', 0.0)) > 1e-4
+    if renderer_disabled:
+        primitive = 'none'
+    elif mat.get('parallax_decal'):
         primitive = 'parallax_decal'
     elif mat.get('refraction'):
         primitive = 'refraction'
@@ -1141,27 +1144,39 @@ def emit_native(
         local = e.get('simulation_space', 'local') == 'local'
         link = active_links.get(k)
         is_trail = _is_trail_layer(r)
-        mapped = ['GPUParticles3D', 'ParticleProcessMaterial', 'GradientTexture1D', 'CurveTexture',
-                  'ShaderMaterial', layer['shape']['kind'], r['kind'], material['blend'], 'transform']
-        mapped.extend(key for key in ('texture', 'atlas', 'flipbook', 'uv_scroll', 'dissolve', 'refraction', 'parallax_decal') if key in material)
+        renderer_disabled = r['kind'] == 'none' or (r.get('enabled', True) is False)
+        system_disabled = e.get('enabled', True) is False
+        mapped = ['GPUParticles3D', 'ParticleProcessMaterial', 'GradientTexture1D', 'CurveTexture']
+        if not renderer_disabled:
+            mapped.extend(['ShaderMaterial', layer['shape']['kind'], r['kind'], material['blend'], 'transform'])
+            mapped.extend(key for key in ('texture', 'atlas', 'flipbook', 'uv_scroll', 'dissolve', 'refraction', 'parallax_decal') if key in material)
+        else:
+            mapped.extend([layer['shape']['kind'], r['kind'], 'transform'])
         if 'collision' in layer:
             mapped.append('collision')
         mapped.extend(key for key in layer.get('motion', {}) if key not in ('curves', 'dampen'))
-        if is_trail:
-            _, _, _, _, trail_shape = _trail_settings(layer)
-            mapped.append('TubeTrailMesh' if trail_shape == 'tube' else 'RibbonTrailMesh')
-        elif r['kind'] != 'mesh':
-            mapped.append('QuadMesh')
+        if not renderer_disabled:
+            if is_trail:
+                _, _, _, _, trail_shape = _trail_settings(layer)
+                mapped.append('TubeTrailMesh' if trail_shape == 'tube' else 'RibbonTrailMesh')
+            elif r['kind'] != 'mesh':
+                mapped.append('QuadMesh')
         if any(scale != 1 for scale in layer['scale']) and not local:
             note('World simulation uses Godot emitter scale inheritance')
         props = dict(position=_v(layer['origin_m']), quaternion=f'Quaternion({_values(layer["rotation_xyzw"])})',
                      scale=_v(layer['scale']), local_coords=local, use_fixed_seed=True, seed=ir['seed'],
                      cast_shadow=0, sorting_offset=r['sort_bias_m'], visibility_aabb=_visibility_aabb(layer))
-        if is_trail:
+        if is_trail and not renderer_disabled:
             trail_lifetime, _, _, _, _ = _trail_settings(layer)
             props['trail_enabled'] = True
             props['trail_lifetime'] = trail_lifetime
         props.update(_timing(scene, e, k in children, note))
+        if renderer_disabled or system_disabled:
+            props['visible'] = False
+        if system_disabled:
+            props['emitting'] = False
+            if 'autoplay' in props:
+                props['autoplay'] = False
         total_slots += props['amount']
         if total_slots > 50000:
             raise ValueError('Total GPU slot capacity exceeds the native scene budget')
@@ -1174,8 +1189,9 @@ def emit_native(
             relative = posixpath.relpath(paths[link['layer']], paths[k])
             props['sub_emitter'] = f'NodePath("{relative}")'
         props['process_material'] = _process(scene, layer, rotations[k], local, link, note)
-        special_prio = parallax_priorities.get(k) if material.get('parallax_decal') else refract_priorities.get(k)
-        props['draw_pass_1'], props['material_override'] = _draw(scene, layer, note, special_prio)
+        if not renderer_disabled:
+            special_prio = parallax_priorities.get(k) if material.get('parallax_decal') else refract_priorities.get(k)
+            props['draw_pass_1'], props['material_override'] = _draw(scene, layer, note, special_prio)
         parent = paths.get(layer.get('parent'), '.')
         scene.nodes.append(_block(f'[node name="{k}" type="GPUParticles3D" parent="{parent}"]', props))
         result['mapped'][k] = mapped

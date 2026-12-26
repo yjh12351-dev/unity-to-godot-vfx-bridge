@@ -238,12 +238,18 @@ def texture_slot_from_name(name: str) -> str | None:
 
 
 def texture_slots_from_saved_properties(texture_envs: Mapping[str, Any]) -> dict[str, Any]:
-    """Translate Unity texture environment keys to Bridge slot names."""
-    slots: dict[str, Any] = {}
+    """Translate Unity texture environment keys to Bridge slot names by canonical alias priority."""
+    by_folded: dict[str, Mapping[str, Any]] = {}
     for name, env in texture_envs.items():
-        slot = texture_slot_from_name(str(name))
-        if slot and isinstance(env, Mapping) and env.get("m_Texture"):
-            slots[slot] = env
+        if isinstance(env, Mapping) and env.get("m_Texture"):
+            by_folded.setdefault(str(name).casefold(), env)
+    slots: dict[str, Any] = {}
+    for slot, aliases in TEXTURE_ALIASES.items():
+        for alias in aliases:
+            env = by_folded.get(alias.casefold())
+            if env is not None:
+                slots[slot] = env
+                break
     return slots
 
 

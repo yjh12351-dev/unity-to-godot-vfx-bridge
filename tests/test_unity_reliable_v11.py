@@ -655,6 +655,218 @@ class UnityReliableV11Tests(unittest.TestCase):
         self.assertEqual(summary2['status'], 'blocked')
         self.assertFalse((out_strict / 'effect.tscn').exists())
 
+    def test_none_render_mode_and_disabled_renderer_emit_invisible_without_quad(self):
+        tex_guid = self._write_asset('Tex/vis.png', _png_bytes(radial_alpha=True))
+        mat_yaml = (
+            '--- !u!21 &2100000\nMaterial:\n'
+            '  m_Shader: {fileID: 10753, guid: 0000000000000000f000000000000000, type: 0}\n'
+            '  m_SavedProperties:\n'
+            f'    m_TexEnvs:\n    - _MainTex:\n        m_Texture: {{fileID: 2800000, guid: {tex_guid}, type: 3}}\n'
+            '    m_Floats:\n    - _SrcBlend: 5\n    - _DstBlend: 1\n    m_Colors: []\n'
+        )
+        mat_guid = self._write_asset('Mats/Vis.mat', mat_yaml)
+
+        # Case A: m_RenderMode: 5 (None) with empty m_Materials (e.g. LightsModule-only system)
+        none_prefab = (
+            '%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n'
+            '--- !u!1 &10\nGameObject:\n  m_Name: Root\n  m_IsActive: 1\n'
+            '--- !u!4 &11\nTransform:\n  m_GameObject: {fileID: 10}\n  m_LocalPosition: {x: 0, y: 0, z: 0}\n'
+            '  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}\n  m_LocalScale: {x: 1, y: 1, z: 1}\n  m_Father: {fileID: 0}\n'
+            '--- !u!198 &12\nParticleSystem:\n  m_GameObject: {fileID: 10}\n  randomSeed: 77\n  autoRandomSeed: 0\n'
+            '  lengthInSec: 2.0\n  looping: 0\n  playOnAwake: 1\n'
+            '  InitialModule:\n    enabled: 1\n    startLifetime: {scalar: 1.0}\n    startSpeed: {scalar: 1.0}\n'
+            '    startSize: {scalar: 0.5}\n    startColor: {minMaxState: 0, maxColor: {r: 1, g: 1, b: 1, a: 1}}\n'
+            '  EmissionModule:\n    enabled: 1\n    rateOverTime: {scalar: 0}\n'
+            '    m_Bursts:\n    - {time: 0, countCurve: {scalar: 4}, cycleCount: 1, repeatInterval: 0.1, probability: 1}\n'
+            '  ShapeModule:\n    enabled: 1\n    type: 0\n    radius: {value: 0.2}\n'
+            '--- !u!199 &13\nParticleSystemRenderer:\n  m_GameObject: {fileID: 10}\n'
+            '  m_Enabled: 1\n  m_RenderMode: 5\n  m_Materials: []\n'
+        )
+        self._write_asset('Prefabs/NoneMode.prefab', none_prefab, 'PrefabImporter')
+        out_none = self.root / 'out_none_mode'
+        rep_none = convert(self.assets / 'Prefabs/NoneMode.prefab', self.assets, out_none, name='NoneModeTest')
+        self.assertEqual(rep_none['status'], 'ok_with_warnings')
+        self.assertEqual(verify_bundle(out_none)['status'], 'pass')
+        tscn_none = (out_none / 'effect.tscn').read_text(encoding='utf-8')
+        self.assertIn('visible = false\n', tscn_none)
+        self.assertNotIn('QuadMesh', tscn_none)
+        self.assertNotIn('draw_pass_1', tscn_none)
+        self.assertEqual(rep_none['shader_translation_hints']['layer_0']['shader_primitive'], 'none')
+
+        # Case B: Disabled renderer (m_Enabled: 0) and disabled ParticleSystem (m_Enabled: 0)
+        disabled_prefab = _base_prefab(mat_guid, extra_ps='  m_Enabled: 0\n', extra_renderer='  m_Enabled: 0\n')
+        self._write_asset('Prefabs/DisabledSys.prefab', disabled_prefab, 'PrefabImporter')
+        out_dis = self.root / 'out_disabled'
+        rep_dis = convert(self.assets / 'Prefabs/DisabledSys.prefab', self.assets, out_dis, name='DisabledSysTest')
+        self.assertEqual(rep_dis['status'], 'ok_with_warnings')
+        self.assertEqual(verify_bundle(out_dis)['status'], 'pass')
+        tscn_dis = (out_dis / 'effect.tscn').read_text(encoding='utf-8')
+        self.assertIn('visible = false\n', tscn_dis)
+        self.assertIn('emitting = false\n', tscn_dis)
+        self.assertNotIn('QuadMesh', tscn_dis)
+        self.assertNotIn('draw_pass_1', tscn_dis)
+
+    def test_large_spritesheet_png_and_tiff_bmp_textures_convert_cleanly(self):
+        # 4608 x 4608 solid-pattern PNG compresses to ~50 KB on disk while testing pixel area > 4096^2.
+        big_buf = BytesIO()
+        Image.new('RGBA', (4608, 4608), (255, 180, 60, 0)).save(big_buf, format='PNG')
+        big_guid = self._write_asset('Tex/big_sheet.png', big_buf.getvalue())
+
+        tif_buf = BytesIO()
+        Image.new('RGBA', (16, 16), (80, 200, 255, 128)).save(tif_buf, format='TIFF')
+        tif_guid = self._write_asset('Tex/noise_sheet.tif', tif_buf.getvalue(), 'TextureImporter')
+
+        bmp_buf = BytesIO()
+        Image.new('RGB', (16, 16), (200, 200, 200)).save(bmp_buf, format='BMP')
+        bmp_guid = self._write_asset('Tex/mask_sheet.bmp', bmp_buf.getvalue(), 'TextureImporter')
+
+        mat_yaml = (
+            '--- !u!21 &2100000\nMaterial:\n'
+            '  m_Shader: {fileID: 10753, guid: 0000000000000000f000000000000000, type: 0}\n'
+            '  m_SavedProperties:\n'
+            '    m_TexEnvs:\n'
+            f'    - _MainTex:\n        m_Texture: {{fileID: 2800000, guid: {big_guid}, type: 3}}\n'
+            f'    - _Noise:\n        m_Texture: {{fileID: 2800000, guid: {tif_guid}, type: 3}}\n'
+            f'    - _Mask:\n        m_Texture: {{fileID: 2800000, guid: {bmp_guid}, type: 3}}\n'
+            '    m_Floats:\n    - _SrcBlend: 5\n    - _DstBlend: 1\n    m_Colors: []\n'
+        )
+        mat_guid = self._write_asset('Mats/BigSheet.mat', mat_yaml)
+        self._write_asset('Prefabs/BigSheet.prefab', _base_prefab(mat_guid), 'PrefabImporter')
+
+        out = self.root / 'out_big_sheet'
+        rep = convert(self.assets / 'Prefabs/BigSheet.prefab', self.assets, out, name='BigSheetTest')
+        self.assertIn(rep['status'], ('converted', 'ok_with_warnings'))
+        self.assertEqual(len(rep['assets']), 3)
+        self.assertFalse(any('corrupt image' in w['detail'] for w in rep['warnings']))
+        self.assertEqual(verify_bundle(out)['status'], 'pass')
+
+    def test_builtin_default_particle_synthesizes_radial_soft_disc(self):
+        mat_yaml = (
+            '--- !u!21 &2100000\nMaterial:\n'
+            '  m_Shader: {fileID: 10753, guid: 0000000000000000f000000000000000, type: 0}\n'
+            '  m_SavedProperties:\n'
+            '    m_TexEnvs:\n'
+            '    - _MainTex:\n        m_Texture: {fileID: 10300, guid: 0000000000000000f000000000000000, type: 0}\n'
+            '    m_Floats:\n    - _SrcBlend: 5\n    - _DstBlend: 1\n    m_Colors: []\n'
+        )
+        mat_guid = self._write_asset('Mats/DefaultPart.mat', mat_yaml)
+        self._write_asset('Prefabs/DefaultPart.prefab', _base_prefab(mat_guid), 'PrefabImporter')
+
+        out = self.root / 'out_default_part'
+        rep = convert(self.assets / 'Prefabs/DefaultPart.prefab', self.assets, out, name='DefaultPartTest')
+        self.assertEqual(rep['status'], 'converted')
+        self.assertEqual(len(rep['assets']), 1)
+        png_path = out / rep['assets'][0]['uri']
+        with Image.open(png_path) as img:
+            self.assertEqual((img.mode, img.size), ('RGBA', (64, 64)))
+            self.assertGreater(img.getpixel((32, 32))[3], 240)
+            self.assertEqual(img.getpixel((0, 0))[3], 0)
+        self.assertEqual(verify_bundle(out)['status'], 'pass')
+
+    def test_fresnel_toggle_off_and_flat_billboard_guard(self):
+        sh_guid = self._write_asset(
+            'Shaders/UberToggle.shader',
+            'Shader "Custom/UberToggle" { SubShader { Blend SrcAlpha One } }',
+            'ShaderImporter',
+        )
+        tex_guid = self._write_asset('Tex/soft.png', _png_bytes(radial_alpha=True))
+
+        # 1. Explicit _FRESNEL: 0 with _FresnelPower: 2.5 on a 3D mesh -> Fresnel MUST stay OFF
+        mat_off = (
+            '--- !u!21 &2100000\nMaterial:\n'
+            f'  m_Shader: {{fileID: 4800000, guid: {sh_guid}, type: 3}}\n'
+            '  m_SavedProperties:\n'
+            f'    m_TexEnvs:\n    - _MainTex:\n        m_Texture: {{fileID: 2800000, guid: {tex_guid}, type: 3}}\n'
+            '    m_Floats:\n    - _FRESNEL: 0\n    - _FresnelPower: 2.5\n    - _FresnelScale: 1\n    m_Colors: []\n'
+        )
+        m_off_guid = self._write_asset('Mats/FrOff.mat', mat_off)
+        sphere_rend = '  m_Mesh: {fileID: 10207, guid: 0000000000000000e000000000000000, type: 0}\n'
+        self._write_asset('Prefabs/FrOff.prefab', _base_prefab(m_off_guid, render_mode=4, extra_renderer=sphere_rend), 'PrefabImporter')
+        out_off = self.root / 'out_fr_off'
+        rep_off = convert(self.assets / 'Prefabs/FrOff.prefab', self.assets, out_off, name='FrOffTest')
+        self.assertNotIn('fresnel_power', (out_off / 'effect.tscn').read_text(encoding='utf-8'))
+        self.assertNotEqual(rep_off['shader_translation_hints']['layer_0']['shader_primitive'], 'fresnel')
+
+        # 2. Flat billboard with _FresnelPower: 2.0 -> Fresnel skipped so flat quad doesn't vanish
+        mat_bb = (
+            '--- !u!21 &2100000\nMaterial:\n'
+            f'  m_Shader: {{fileID: 4800000, guid: {sh_guid}, type: 3}}\n'
+            '  m_SavedProperties:\n'
+            f'    m_TexEnvs:\n    - _MainTex:\n        m_Texture: {{fileID: 2800000, guid: {tex_guid}, type: 3}}\n'
+            '    m_Floats:\n    - _FresnelPower: 2.0\n    m_Colors: []\n'
+        )
+        m_bb_guid = self._write_asset('Mats/FrBB.mat', mat_bb)
+        self._write_asset('Prefabs/FrBB.prefab', _base_prefab(m_bb_guid, render_mode=0), 'PrefabImporter')
+        out_bb = self.root / 'out_fr_bb'
+        rep_bb = convert(self.assets / 'Prefabs/FrBB.prefab', self.assets, out_bb, name='FrBBTest')
+        self.assertNotIn('fresnel_power', (out_bb / 'effect.tscn').read_text(encoding='utf-8'))
+        self.assertNotEqual(rep_bb['shader_translation_hints']['layer_0']['shader_primitive'], 'fresnel')
+
+        # 3. 3D mesh with _UseFresnel: 1 and _FresnelPower: 3.0 -> Fresnel ON
+        mat_on = (
+            '--- !u!21 &2100000\nMaterial:\n'
+            f'  m_Shader: {{fileID: 4800000, guid: {sh_guid}, type: 3}}\n'
+            '  m_SavedProperties:\n'
+            f'    m_TexEnvs:\n    - _MainTex:\n        m_Texture: {{fileID: 2800000, guid: {tex_guid}, type: 3}}\n'
+            '    m_Floats:\n    - _UseFresnel: 1\n    - _FresnelPower: 3.0\n    m_Colors: []\n'
+        )
+        m_on_guid = self._write_asset('Mats/FrOn.mat', mat_on)
+        self._write_asset('Prefabs/FrOn.prefab', _base_prefab(m_on_guid, render_mode=4, extra_renderer=sphere_rend), 'PrefabImporter')
+        out_on = self.root / 'out_fr_on'
+        rep_on = convert(self.assets / 'Prefabs/FrOn.prefab', self.assets, out_on, name='FrOnTest')
+        self.assertIn('shader_parameter/fresnel_power = 3\n', (out_on / 'effect.tscn').read_text(encoding='utf-8'))
+        self.assertEqual(rep_on['shader_translation_hints']['layer_0']['shader_primitive'], 'fresnel')
+
+    def test_infinite_start_lifetime_sanitized_to_finite_ir(self):
+        tex_guid = self._write_asset('Tex/aura.png', _png_bytes(radial_alpha=True))
+        mat_yaml = (
+            '--- !u!21 &2100000\nMaterial:\n'
+            '  m_Shader: {fileID: 10753, guid: 0000000000000000f000000000000000, type: 0}\n'
+            '  m_SavedProperties:\n'
+            f'    m_TexEnvs:\n    - _MainTex:\n        m_Texture: {{fileID: 2800000, guid: {tex_guid}, type: 3}}\n'
+            '    m_Floats:\n    - _SrcBlend: 5\n    - _DstBlend: 1\n    m_Colors: []\n'
+        )
+        mat_guid = self._write_asset('Mats/Aura.mat', mat_yaml)
+        inf_prefab = _base_prefab(mat_guid).replace('startLifetime: {scalar: 1.0}', 'startLifetime: {scalar: .inf}')
+        self._write_asset('Prefabs/InfAura.prefab', inf_prefab, 'PrefabImporter')
+
+        out = self.root / 'out_inf'
+        rep = convert(self.assets / 'Prefabs/InfAura.prefab', self.assets, out, name='InfAuraTest')
+        self.assertEqual(rep['status'], 'converted')
+        ir = json.loads((out / 'ir.json').read_bytes())
+        life = ir['layers'][0]['emission']['lifetime_s']
+        self.assertTrue(math.isfinite(life) and 1.0 <= life <= 60.0)
+        self.assertTrue(math.isfinite(ir['window_s']))
+        self.assertTrue(any('Infinite particle lifetime' in a['detail'] for a in rep['approximations']))
+        self.assertEqual(verify_bundle(out)['status'], 'pass')
+
+    def test_canonical_texture_slot_priority_maintex_beats_maintexture(self):
+        primary_guid = self._write_asset('Tex/primary.png', _png_bytes(radial_alpha=True, color=(255, 50, 50, 255)))
+        stale_guid = self._write_asset('Tex/stale.png', _png_bytes(radial_alpha=True, color=(50, 50, 255, 255)))
+        # _MainTexture appears AFTER _MainTex in YAML; canonical priority must keep _MainTex!
+        mat_yaml = (
+            '--- !u!21 &2100000\nMaterial:\n'
+            '  m_Shader: {fileID: 10753, guid: 0000000000000000f000000000000000, type: 0}\n'
+            '  m_SavedProperties:\n'
+            '    m_TexEnvs:\n'
+            f'    - _MainTex:\n        m_Texture: {{fileID: 2800000, guid: {primary_guid}, type: 3}}\n'
+            f'    - _MainTexture:\n        m_Texture: {{fileID: 2800000, guid: {stale_guid}, type: 3}}\n'
+            '    m_Floats:\n    - _SrcBlend: 5\n    - _DstBlend: 1\n    m_Colors: []\n'
+        )
+        mat_guid = self._write_asset('Mats/SlotPrio.mat', mat_yaml)
+        self._write_asset('Prefabs/SlotPrio.prefab', _base_prefab(mat_guid), 'PrefabImporter')
+
+        out = self.root / 'out_slot_prio'
+        rep = convert(self.assets / 'Prefabs/SlotPrio.prefab', self.assets, out, name='SlotPrioTest')
+        self.assertIn(rep['status'], ('converted', 'ok_with_warnings'))
+        ir = json.loads((out / 'ir.json').read_bytes())
+        tex_id = ir['layers'][0]['appearance']['material']['texture']
+        res = next(r for r in ir['resources'] if r['id'] == tex_id)
+        with Image.open(out / res['uri']) as img:
+            r, g, b, _ = img.getpixel((8, 8))
+            self.assertGreater(r, b)
+        self.assertEqual(verify_bundle(out)['status'], 'pass')
+
     @unittest.skipUnless(os.environ.get('GODOT_BIN'), 'Set GODOT_BIN for headless Godot 4.7.2 smoke verification')
     def test_godot_headless_smoke_all_new_unity_primitives(self):
         """Convert 5 synthetic Unity prefabs (refraction, Fresnel, trail, FBX, additive custom shader) and load in Godot."""
@@ -716,7 +928,10 @@ class UnityReliableV11Tests(unittest.TestCase):
         fbx_guid = self._write_asset('Smoke/Plate.fbx', _make_synthetic_binary_fbx(version=7400, unit_scale_factor=1.0, radius_units=100.0), 'ModelImporter')
         self._write_asset('Smoke/Fbx.prefab', _base_prefab(m_add, render_mode=4, extra_renderer=f'  m_Mesh: {{fileID: 4300000, guid: {fbx_guid}, type: 3}}\n'), 'PrefabImporter')
 
-        for case in ('Add', 'Refract', 'Shield', 'Trail', 'Fbx'):
+        # 6. None RenderMode (5) invisible emitter (no white quad)
+        self._write_asset('Smoke/NoneMode.prefab', _base_prefab(m_add, render_mode=5), 'PrefabImporter')
+
+        for case in ('Add', 'Refract', 'Shield', 'Trail', 'Fbx', 'NoneMode'):
             rep = convert(self.assets / f'Smoke/{case}.prefab', self.assets, project / case, name=f'Smoke{case}')
             self.assertIn(rep['status'], ('converted', 'ok_with_warnings'))
             self.assertTrue((project / case / 'effect.tscn').is_file())
@@ -753,6 +968,11 @@ func _init():
     assert(n_fbx is GPUParticles3D and n_fbx.draw_pass_1 is ArrayMesh)
     var aabb: AABB = n_fbx.draw_pass_1.get_aabb()
     assert(aabb.size.x > 1.5 and aabb.size.x < 2.5, "Expected ~2m width plate, got " + str(aabb.size))
+
+    var s_none = load("res://NoneMode/effect.tscn").instantiate()
+    root.add_child(s_none)
+    var n_none = s_none.get_node("layer_0")
+    assert(n_none is GPUParticles3D and not n_none.visible and n_none.draw_pass_1 == null)
 
     print("UNITY_RELIABLE_V11_GODOT_SMOKE_OK")
     quit()

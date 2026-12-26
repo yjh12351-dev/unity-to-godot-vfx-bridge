@@ -35,8 +35,16 @@ MODULES = {'InitialModule', 'ShapeModule', 'EmissionModule', 'SizeModule', 'Colo
            'RotationModule', 'NoiseModule', 'TrailModule'}
 
 
+def _finite_float(value, default=0.0):
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return float(default)
+    return num if math.isfinite(num) else float(default)
+
+
 def _vec(obj, default=0):
-    return [float(obj.get(k, default)) for k in 'xyz']
+    return [_finite_float(obj.get(k, default), default) for k in 'xyz']
 
 
 def _shape(module, loss):
@@ -66,20 +74,20 @@ def _shape(module, loss):
     if not 0 <= mode < len(MODES):
         raise ValueError('Invalid shape mode')
     speed = drive.get('speed', module.get(prefix + 'Speed', 1))
-    radius_val = float(radius.get('value', radius.get('scalar', 0)) if isinstance(radius, dict) else radius)
-    arc_val = float(arc.get('value', 360) if isinstance(arc, dict) else arc)
-    angle_val = float(module.get('angle', 0))
+    radius_val = _finite_float(radius.get('value', radius.get('scalar', 0)) if isinstance(radius, dict) else radius, 0.0)
+    arc_val = _finite_float(arc.get('value', 360) if isinstance(arc, dict) else arc, 360.0)
+    angle_val = _finite_float(module.get('angle', 0), 0.0)
     shape = dict(kind=kind, forward_z=-1, radius_m=max(0.0, radius_val),
                  arc_deg=max(0.0, min(360.0, arc_val)),
                  mode=MODES[mode], angle_deg=max(0.0, min(90.0, angle_val)),
-                 spread=max(0.0, min(1.0, float(drive.get('spread', module.get(prefix + 'Spread', 0))))),
+                 spread=max(0.0, min(1.0, _finite_float(drive.get('spread', module.get(prefix + 'Spread', 0)), 0.0))),
                  align_to_direction=bool(module.get('alignToDirection', module.get('m_AlignToDirection', 0))))
     if isinstance(speed, dict) and speed.get('minMaxState'):
         shape.update(cycles_per_s=1, speed_curve=curve(speed, loss, 'Shape speed'))
     else:
         shape['cycles_per_s'] = scalar(speed, 1, loss, 'Shape speed')
     if kind in ('sphere', 'hemisphere', 'cone', 'circle'):
-        rt = float(module.get('radiusThickness', 0 if code in (1, 3, 7, 9, 11) else 1))
+        rt = _finite_float(module.get('radiusThickness', 0 if code in (1, 3, 7, 9, 11) else 1), 1.0)
         shape['radius_thickness'] = max(0.0, min(1.0, rt))
     scale = _vec(module.get('m_Scale', module.get('box', {})), 1)
     if kind == 'box':
@@ -105,8 +113,8 @@ def _emission(ps, main, gravity, loss, *, strict=False):
     bursts = []
     for burst in mod.get('m_Bursts', mod.get('bursts', [])) or []:
         cycles = int(burst.get('cycleCount', 1))
-        time = max(0.0, float(burst.get('time', 0)))
-        interval = float(burst.get('repeatInterval', 0))
+        time = max(0.0, _finite_float(burst.get('time', 0), 0.0))
+        interval = _finite_float(burst.get('repeatInterval', 0), 0.0)
         if burst.get('probability', 1) != 1:
             loss('Burst probability needs runtime scheduling', 'driver')
         if cycles == 0 and interval > 0:
@@ -149,15 +157,25 @@ def _emission(ps, main, gravity, loss, *, strict=False):
     if space not in (0, 1) or file_id(ps.get('moveWithCustomTransform')):
         loss('Custom simulation space requires a host transform', 'driver')
     life_min, life = bounds(main.get('startLifetime'), 5, loss, 'Lifetime')
+    if not math.isfinite(life) or life > 3600.0:
+        life = min(60.0, max(duration, 10.0))
+        loss('Infinite particle lifetime clamped to finite simulation lifetime')
+    if not math.isfinite(life_min) or life_min > life:
+        life_min = life
     if life <= 0:
         loss('Nonpositive particle lifetime clamped to 0.1s', 'driver')
         life = 0.1
     speed_min, speed = bounds(main.get('startSpeed'), 0, loss, 'Speed')
+    speed = _finite_float(speed, 0.0)
+    speed_min = _finite_float(speed_min, speed)
+    gravity_val = _finite_float(gravity, 0.0)
     result = dict(start_s=delay+start, span_s=max(0.0, end-start), count=min(50000, max(1, count)), lifetime_s=life,
-                  speed_mps=speed, acceleration_mps2=[0, -9.81*gravity, 0], loop=bool(ps.get('looping', 0)),
+                  speed_mps=speed, acceleration_mps2=[0, -9.81*gravity_val, 0], loop=bool(ps.get('looping', 0)),
                   simulation_space='world' if space == 0 else 'local', duration_s=duration, capacity=capacity,
                   rate_per_s=rate, bursts=bursts, delay_s=delay,
                   play_on_awake=bool(ps.get('playOnAwake', main.get('playOnAwake', 1))))
+    if not ps.get('m_Enabled', 1):
+        result['enabled'] = False
     if life_min != life:
         if life_min <= 0:
             loss('Nonpositive minimum lifetime requires per-birth visibility handling', 'driver')
@@ -166,7 +184,7 @@ def _emission(ps, main, gravity, loss, *, strict=False):
     if speed_min != speed:
         result['speed_min_mps'] = speed_min
 
-    sim_speed = float(ps.get('simulationSpeed', 1))
+    sim_speed = _finite_float(ps.get('simulationSpeed', 1), 1.0)
     prewarm = bool(ps.get('prewarm', 0))
     unscaled = bool(ps.get('useUnscaledTime', 0))
     if math.isfinite(sim_speed) and sim_speed > 0 and sim_speed != 1.0:
@@ -191,20 +209,33 @@ def _render(renderer, assets, depth, loss, *, strict=False, trail_only=False):
     align = {2: 'horizontal', 3: 'vertical'}.get(mode)
     if not align:
         align = {0: 'view', 1: 'world', 2: 'local', 3: 'facing', 4: 'velocity'}.get(renderer.get('m_RenderAlignment', 0))
+    renderer_enabled = bool(renderer) and bool(renderer.get('m_Enabled', 1))
+    sort_bias = -_finite_float(renderer.get('m_SortingFudge', 0), 0.0)
     if mode == 5 and trail_only:
-        return dict(kind='ribbon', alignment='local',
+        res = dict(kind='ribbon', alignment='local',
+                   pivot=[0.0, 0.0, 0.0],
+                   priority=int(renderer.get('m_SortingOrder', 0)), depth_write=depth,
+                   sort_bias_m=sort_bias)
+        if not renderer_enabled:
+            res['enabled'] = False
+        return res
+    if mode == 5 and not strict:
+        loss('Renderer mode is None; emitting invisible GPUParticles3D without draw pass', 'unsupported_module')
+        return dict(kind='none', alignment='view',
                     pivot=[0.0, 0.0, 0.0],
                     priority=int(renderer.get('m_SortingOrder', 0)), depth_write=depth,
-                    sort_bias_m=-float(renderer.get('m_SortingFudge', 0)))
+                    sort_bias_m=sort_bias, enabled=False)
     if mode not in range(5) or not align:
         loss('Disabled or unsupported renderer mode or alignment', 'unsupported_module')
     result = dict(kind={1: 'stretched', 4: 'mesh'}.get(mode, 'billboard'), alignment=align or 'view',
                   pivot=change_basis(_vec(renderer.get('m_Pivot', {}))).tolist(),
                   priority=int(renderer.get('m_SortingOrder', 0)), depth_write=depth,
-                  sort_bias_m=-float(renderer.get('m_SortingFudge', 0)))
+                  sort_bias_m=sort_bias)
+    if not renderer_enabled:
+        result['enabled'] = False
     if mode == 1:
-        result.update(length_scale=max(0.0, float(renderer.get('m_LengthScale', 1))),
-                      velocity_scale_s=max(0.0, float(renderer.get('m_VelocityScale', 0))))
+        result.update(length_scale=max(0.0, _finite_float(renderer.get('m_LengthScale', 1), 1.0)),
+                      velocity_scale_s=max(0.0, _finite_float(renderer.get('m_VelocityScale', 0), 0.0)))
         if renderer.get('m_CameraVelocityScale') or renderer.get('m_FreeformStretching'):
             loss('Camera velocity and freeform stretching are omitted')
     if mode == 4:
@@ -519,13 +550,28 @@ def parse_prefab(path: Path, unity_root: Path | None = None, *, asset_dir: Path 
         if main.get('randomizeRotationDirection'):
             loss('Random start rotation direction omitted')
         settings = motion(ps, main, loss)
-        summary, profile = assets.material(
-            renderer.get('m_Materials') or [],
-            local,
-            loss,
-            strict=strict,
-            allow_trail_slot=trail_enabled,
-        )
+        is_none_render = (renderer.get('m_RenderMode') == 5 and not trail_only)
+        mat_slots = renderer.get('m_Materials') or []
+        if is_none_render and not strict and not any(file_id(s) for s in mat_slots):
+            summary = dict(blend='alpha', known_blend=True, depth_write=False, color_linear=[1.0, 1.0, 1.0], alpha=1.0, textures=[])
+            profile = dict(pattern='unity', blend='alpha')
+        else:
+            summary, profile = assets.material(
+                mat_slots,
+                local,
+                loss,
+                strict=strict,
+                allow_trail_slot=trail_enabled,
+            )
+        renderer_spec = _render(renderer, assets, summary['depth_write'], loss, strict=strict, trail_only=trail_only)
+        # Never apply 3D surface Fresnel to flat view-aligned billboards/stretched quads (1 - |N·V| == 0).
+        if renderer_spec['kind'] != 'mesh' and isinstance(profile.get('parameters'), dict):
+            if float(profile['parameters'].get('fresnel_power', 0.0)) > 1e-4:
+                for fk in ('fresnel_power', 'fresnel_intensity', 'fresnel_invert'):
+                    profile['parameters'].pop(fk, None)
+                if not profile['parameters']:
+                    profile.pop('parameters', None)
+                loss('3D Fresnel skipped on non-mesh flat particle billboard')
         custom_data = ps.get('CustomDataModule') or {}
         custom_data_enabled = bool(custom_data.get('enabled', custom_data.get('m_Enabled', 0)))
         use_custom_dissolve = False
@@ -546,6 +592,8 @@ def parse_prefab(path: Path, unity_root: Path | None = None, *, asset_dir: Path 
                     loss('CustomDataModule requires a translated material input', 'external_resource')
         if profile.get('pattern') == 'uberfxsg':
             profile = normalize_uberfx_material(profile, custom_data_dissolve=use_custom_dissolve)
+            if renderer_spec['kind'] != 'mesh':
+                profile['parameters']['fresnel_power'] = 0.0
             if profile['parameters'].get('distortion_strength', 0.0) > 1e-4 and not profile.get('flow'):
                 loss('Active distortion requires a flow texture', 'external_resource')
         transform = _transform(go, by_owner, by_id, parents, objects, loss)
@@ -556,7 +604,7 @@ def parse_prefab(path: Path, unity_root: Path | None = None, *, asset_dir: Path 
             initial_euler_deg=angles, shape=_shape(ps.get('ShapeModule', {}), loss),
             motion=settings, emission=_emission(ps, main, settings['gravity_modifier'], loss, strict=strict),
             appearance=appearance(ps, main, summary, profile, loss),
-            renderer=_render(renderer, assets, summary['depth_write'], loss, strict=strict, trail_only=trail_only),
+            renderer=renderer_spec,
         )
         if trail_enabled and not strict:
             if trail_only:
@@ -581,7 +629,12 @@ def parse_prefab(path: Path, unity_root: Path | None = None, *, asset_dir: Path 
     for name, layer in layers.items():
         if not layer['emission']['play_on_awake'] and name not in children:
             report(name)('Playback requires an external start event', 'driver')
-    window = max(e['start_s'] + e['span_s'] + e['lifetime_s'] for e in (l['emission'] for l in layers.values()))
+    window = max(
+        _finite_float(e['start_s'] + e['span_s'] + e['lifetime_s'], 5.1)
+        for e in (l['emission'] for l in layers.values())
+    )
+    if not math.isfinite(window):
+        window = 60.0
     ir = dict(version=1, id='UnityEffect', space='RH_Y_UP_METRES_LINEAR', seed=seed if 1 <= seed <= 2147483647 else 1,
               source=source, window_s=max(5.1, window), resources=list(assets.resources.values()),
               layers=list(layers.values()), runtime_contracts=contracts,
