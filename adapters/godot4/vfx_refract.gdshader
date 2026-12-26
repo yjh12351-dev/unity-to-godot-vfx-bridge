@@ -209,7 +209,8 @@ void fragment() {
         float soft = max(arc_softness, 0.02);
         float head_mask = 1.0 - smoothstep(head_pos - soft * 0.55, head_pos + soft * 0.25, UV.x);
         float tail_mask = smoothstep(tail_pos - soft, tail_pos + soft, UV.x + (detail_field - 0.5) * 0.24);
-        shape_signal *= clamp(head_mask * tail_mask, 0.0, 1.0);
+        float seam_taper = smoothstep(0.0, 0.07, UV.x) * (1.0 - smoothstep(0.91, 1.0, UV.x));
+        shape_signal *= clamp(head_mask * tail_mask * seam_taper, 0.0, 1.0);
     }
     float mask = clamp(shape_signal * life_fade * opacity * dissolve_mask, 0.0, 1.0);
     if (billboard_radial_feather > 0.0) {
