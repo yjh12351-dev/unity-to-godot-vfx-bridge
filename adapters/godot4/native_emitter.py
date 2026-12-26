@@ -1021,10 +1021,11 @@ def _timing(scene, e, child, note):
 def _shader_hint(layer):
     mat = layer['appearance']['material']
     r = layer['renderer']
+    e = layer['emission']
     params = mat.get('parameters') if isinstance(mat.get('parameters'), dict) else {}
-    renderer_disabled = r['kind'] == 'none' or (r.get('enabled', True) is False)
+    non_rendered = r['kind'] == 'none' or (r.get('enabled', True) is False) or (e.get('enabled', True) is False)
     fresnel_active = r['kind'] == 'mesh' and float(params.get('fresnel_power', 0.0)) > 1e-4
-    if renderer_disabled:
+    if non_rendered:
         primitive = 'none'
     elif mat.get('parallax_decal'):
         primitive = 'parallax_decal'
@@ -1146,8 +1147,9 @@ def emit_native(
         is_trail = _is_trail_layer(r)
         renderer_disabled = r['kind'] == 'none' or (r.get('enabled', True) is False)
         system_disabled = e.get('enabled', True) is False
+        non_rendered = renderer_disabled or system_disabled
         mapped = ['GPUParticles3D', 'ParticleProcessMaterial', 'GradientTexture1D', 'CurveTexture']
-        if not renderer_disabled:
+        if not non_rendered:
             mapped.extend(['ShaderMaterial', layer['shape']['kind'], r['kind'], material['blend'], 'transform'])
             mapped.extend(key for key in ('texture', 'atlas', 'flipbook', 'uv_scroll', 'dissolve', 'refraction', 'parallax_decal') if key in material)
         else:
@@ -1155,7 +1157,7 @@ def emit_native(
         if 'collision' in layer:
             mapped.append('collision')
         mapped.extend(key for key in layer.get('motion', {}) if key not in ('curves', 'dampen'))
-        if not renderer_disabled:
+        if not non_rendered:
             if is_trail:
                 _, _, _, _, trail_shape = _trail_settings(layer)
                 mapped.append('TubeTrailMesh' if trail_shape == 'tube' else 'RibbonTrailMesh')
@@ -1166,17 +1168,19 @@ def emit_native(
         props = dict(position=_v(layer['origin_m']), quaternion=f'Quaternion({_values(layer["rotation_xyzw"])})',
                      scale=_v(layer['scale']), local_coords=local, use_fixed_seed=True, seed=ir['seed'],
                      cast_shadow=0, sorting_offset=r['sort_bias_m'], visibility_aabb=_visibility_aabb(layer))
-        if is_trail and not renderer_disabled:
+        if is_trail and not non_rendered:
             trail_lifetime, _, _, _, _ = _trail_settings(layer)
             props['trail_enabled'] = True
             props['trail_lifetime'] = trail_lifetime
         props.update(_timing(scene, e, k in children, note))
-        if renderer_disabled or system_disabled:
-            props['visible'] = False
-        if system_disabled:
-            props['emitting'] = False
-            if 'autoplay' in props:
-                props['autoplay'] = False
+        if non_rendered:
+            # Never set visible = false on GPUParticles3D because Godot cascades visibility to children,
+            # and never set draw_passes = 0 (Godot 4.x rejects p_count < 1). Omitting draw_pass_1 and
+            # material_override suppresses rendering cleanly with zero engine errors while keeping children visible.
+            if system_disabled or link is None:
+                props['emitting'] = False
+                if 'autoplay' in props:
+                    props['autoplay'] = False
         total_slots += props['amount']
         if total_slots > 50000:
             raise ValueError('Total GPU slot capacity exceeds the native scene budget')
@@ -1189,7 +1193,7 @@ def emit_native(
             relative = posixpath.relpath(paths[link['layer']], paths[k])
             props['sub_emitter'] = f'NodePath("{relative}")'
         props['process_material'] = _process(scene, layer, rotations[k], local, link, note)
-        if not renderer_disabled:
+        if not non_rendered:
             special_prio = parallax_priorities.get(k) if material.get('parallax_decal') else refract_priorities.get(k)
             props['draw_pass_1'], props['material_override'] = _draw(scene, layer, note, special_prio)
         parent = paths.get(layer.get('parent'), '.')

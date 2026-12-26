@@ -108,40 +108,45 @@ def _emission(ps, main, gravity, loss, *, strict=False):
     if not math.isfinite(duration) or duration <= 0:
         duration = 5.0
         loss('Nonpositive system duration defaulted to 5 seconds', 'driver')
+    mod_enabled = bool(mod.get('enabled', 1))
     delay = max(0.0, scalar(ps.get('startDelay', main.get('startDelay')), 0, loss, 'Delay'))
-    rate = max(0.0, scalar(mod.get('rateOverTime', mod.get('rate')), 0, loss, 'Rate'))
-    bursts = []
-    for burst in mod.get('m_Bursts', mod.get('bursts', [])) or []:
-        cycles = int(burst.get('cycleCount', 1))
-        time = max(0.0, _finite_float(burst.get('time', 0), 0.0))
-        interval = _finite_float(burst.get('repeatInterval', 0), 0.0)
-        if burst.get('probability', 1) != 1:
-            loss('Burst probability needs runtime scheduling', 'driver')
-        if cycles == 0 and interval > 0:
-            cycles = max(1, math.ceil((duration-time)/interval))
-        if cycles < 1 or cycles > 1 and interval <= 0 or cycles+len(bursts) > 4096:
-            loss('Invalid or excessive burst schedule', 'driver')
-            continue
-        amount = burst.get('countCurve', burst.get('count', burst.get('maxCount')))
-        count = round(scalar(amount, 0, loss, 'Burst count'))
-        if 'countCurve' not in burst and burst.get('minCount', count) != count:
-            loss('Legacy randomized burst count uses maximum count')
-        if count > 50000:
-            loss('Burst exceeds the particle limit', 'driver')
-            continue
-        if count > 0:
-            for i in range(cycles):
-                when = time+i*interval
-                if when >= duration:
-                    loss('Burst outside the system cycle requires a driver', 'driver')
-                    break
-                bursts.append(dict(time_s=when, count=count))
-    bursts.sort(key=lambda b: b['time_s'])
+    if mod_enabled:
+        rate = max(0.0, scalar(mod.get('rateOverTime', mod.get('rate')), 0, loss, 'Rate'))
+        bursts = []
+        for burst in mod.get('m_Bursts', mod.get('bursts', [])) or []:
+            cycles = int(burst.get('cycleCount', 1))
+            time = max(0.0, _finite_float(burst.get('time', 0), 0.0))
+            interval = _finite_float(burst.get('repeatInterval', 0), 0.0)
+            if burst.get('probability', 1) != 1:
+                loss('Burst probability needs runtime scheduling', 'driver')
+            if cycles == 0 and interval > 0:
+                cycles = max(1, math.ceil((duration-time)/interval))
+            if cycles < 1 or cycles > 1 and interval <= 0 or cycles+len(bursts) > 4096:
+                loss('Invalid or excessive burst schedule', 'driver')
+                continue
+            amount = burst.get('countCurve', burst.get('count', burst.get('maxCount')))
+            count = round(scalar(amount, 0, loss, 'Burst count'))
+            if 'countCurve' not in burst and burst.get('minCount', count) != count:
+                loss('Legacy randomized burst count uses maximum count')
+            if count > 50000:
+                loss('Burst exceeds the particle limit', 'driver')
+                continue
+            if count > 0:
+                for i in range(cycles):
+                    when = time+i*interval
+                    if when >= duration:
+                        loss('Burst outside the system cycle requires a driver', 'driver')
+                        break
+                    bursts.append(dict(time_s=when, count=count))
+        bursts.sort(key=lambda b: b['time_s'])
+    else:
+        rate = 0.0
+        bursts = []
     start = 0 if rate or not bursts else bursts[0]['time_s']
     end = duration if rate else bursts[-1]['time_s'] if bursts else 0
     count = round(rate * duration) + sum(b['count'] for b in bursts)
     distance = mod.get('rateOverDistance')
-    if (not mod.get('enabled', 1) or count <= 0 or scalar(distance, 0, loss, 'Distance rate')
+    if (not mod_enabled or count <= 0 or scalar(distance, 0, loss, 'Distance rate')
             or isinstance(distance, dict) and distance.get('minMaxState')):
         loss('Disabled, distance-based or externally triggered emission needs a driver', 'driver')
     if count > 50000:
@@ -173,8 +178,8 @@ def _emission(ps, main, gravity, loss, *, strict=False):
                   speed_mps=speed, acceleration_mps2=[0, -9.81*gravity_val, 0], loop=bool(ps.get('looping', 0)),
                   simulation_space='world' if space == 0 else 'local', duration_s=duration, capacity=capacity,
                   rate_per_s=rate, bursts=bursts, delay_s=delay,
-                  play_on_awake=bool(ps.get('playOnAwake', main.get('playOnAwake', 1))))
-    if not ps.get('m_Enabled', 1):
+                  play_on_awake=False if not mod_enabled else bool(ps.get('playOnAwake', main.get('playOnAwake', 1))))
+    if not ps.get('m_Enabled', 1) or not mod_enabled:
         result['enabled'] = False
     if life_min != life:
         if life_min <= 0:
@@ -627,7 +632,7 @@ def parse_prefab(path: Path, unity_root: Path | None = None, *, asset_dir: Path 
         layers[ids[ref]]['sub_emitters'] = events
         children.update(event['layer'] for event in events)
     for name, layer in layers.items():
-        if not layer['emission']['play_on_awake'] and name not in children:
+        if layer['emission'].get('enabled', True) and not layer['emission']['play_on_awake'] and name not in children:
             report(name)('Playback requires an external start event', 'driver')
     window = max(
         _finite_float(e['start_s'] + e['span_s'] + e['lifetime_s'], 5.1)

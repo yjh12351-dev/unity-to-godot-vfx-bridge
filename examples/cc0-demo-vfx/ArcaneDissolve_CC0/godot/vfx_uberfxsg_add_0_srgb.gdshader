@@ -186,7 +186,9 @@ void fragment() {
 
     vec4 base_sample = texture(main_texture, base_uv);
     vec4 detail_sample = texture(detail_noise, detail_uv);
-    float detail_field = detail_noise_enabled > 0.5 ? vfx_channel(detail_sample, dissolve_channel) : base_sample.r;
+    float detail_field = detail_noise_enabled > 0.5
+        ? vfx_channel(detail_sample, dissolve_channel)
+        : max(base_sample.a, max(base_sample.r, max(base_sample.g, base_sample.b)));
     float dissolve_mask = 1.0;
     vec3 edge_rgb = vec3(0.0);
     if (dissolve_dynamic > 0.5 || custom_data_dissolve > 0.5 || dissolve_amount > 0.0001) {

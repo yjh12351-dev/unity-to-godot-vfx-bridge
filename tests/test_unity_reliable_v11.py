@@ -666,8 +666,8 @@ class UnityReliableV11Tests(unittest.TestCase):
         )
         mat_guid = self._write_asset('Mats/Vis.mat', mat_yaml)
 
-        # Case A: m_RenderMode: 5 (None) with empty m_Materials (e.g. LightsModule-only system)
-        none_prefab = (
+        # Case A: m_RenderMode: 5 (None) parent with a visible child GPUParticles3D
+        none_with_child = (
             '%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n'
             '--- !u!1 &10\nGameObject:\n  m_Name: Root\n  m_IsActive: 1\n'
             '--- !u!4 &11\nTransform:\n  m_GameObject: {fileID: 10}\n  m_LocalPosition: {x: 0, y: 0, z: 0}\n'
@@ -681,17 +681,31 @@ class UnityReliableV11Tests(unittest.TestCase):
             '  ShapeModule:\n    enabled: 1\n    type: 0\n    radius: {value: 0.2}\n'
             '--- !u!199 &13\nParticleSystemRenderer:\n  m_GameObject: {fileID: 10}\n'
             '  m_Enabled: 1\n  m_RenderMode: 5\n  m_Materials: []\n'
+            '--- !u!1 &20\nGameObject:\n  m_Name: ChildSpark\n  m_IsActive: 1\n'
+            '--- !u!4 &21\nTransform:\n  m_GameObject: {fileID: 20}\n  m_LocalPosition: {x: 0, y: 0, z: 0}\n'
+            '  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}\n  m_LocalScale: {x: 1, y: 1, z: 1}\n  m_Father: {fileID: 11}\n'
+            '--- !u!198 &22\nParticleSystem:\n  m_GameObject: {fileID: 20}\n  randomSeed: 77\n  autoRandomSeed: 0\n'
+            '  lengthInSec: 2.0\n  looping: 0\n  playOnAwake: 1\n'
+            '  InitialModule:\n    enabled: 1\n    startLifetime: {scalar: 1.0}\n    startSpeed: {scalar: 1.0}\n'
+            '    startSize: {scalar: 0.5}\n    startColor: {minMaxState: 0, maxColor: {r: 1, g: 1, b: 1, a: 1}}\n'
+            '  EmissionModule:\n    enabled: 1\n    rateOverTime: {scalar: 0}\n'
+            '    m_Bursts:\n    - {time: 0, countCurve: {scalar: 6}, cycleCount: 1, repeatInterval: 0.1, probability: 1}\n'
+            '  ShapeModule:\n    enabled: 1\n    type: 0\n    radius: {value: 0.3}\n'
+            '--- !u!199 &23\nParticleSystemRenderer:\n  m_GameObject: {fileID: 20}\n'
+            '  m_Enabled: 1\n  m_RenderMode: 0\n  m_Materials:\n'
+            f'  - {{fileID: 2100000, guid: {mat_guid}, type: 2}}\n'
         )
-        self._write_asset('Prefabs/NoneMode.prefab', none_prefab, 'PrefabImporter')
+        self._write_asset('Prefabs/NoneMode.prefab', none_with_child, 'PrefabImporter')
         out_none = self.root / 'out_none_mode'
         rep_none = convert(self.assets / 'Prefabs/NoneMode.prefab', self.assets, out_none, name='NoneModeTest')
         self.assertEqual(rep_none['status'], 'ok_with_warnings')
         self.assertEqual(verify_bundle(out_none)['status'], 'pass')
         tscn_none = (out_none / 'effect.tscn').read_text(encoding='utf-8')
-        self.assertIn('visible = false\n', tscn_none)
-        self.assertNotIn('QuadMesh', tscn_none)
-        self.assertNotIn('draw_pass_1', tscn_none)
+        self.assertNotIn('visible = false', tscn_none)
+        self.assertNotIn('draw_passes = 0', tscn_none)
+        self.assertEqual(rep_none['nodes']['layer_1'], 'layer_0/layer_1')
         self.assertEqual(rep_none['shader_translation_hints']['layer_0']['shader_primitive'], 'none')
+        self.assertEqual(rep_none['shader_translation_hints']['layer_1']['shader_primitive'], 'unity')
 
         # Case B: Disabled renderer (m_Enabled: 0) and disabled ParticleSystem (m_Enabled: 0)
         disabled_prefab = _base_prefab(mat_guid, extra_ps='  m_Enabled: 0\n', extra_renderer='  m_Enabled: 0\n')
@@ -701,10 +715,115 @@ class UnityReliableV11Tests(unittest.TestCase):
         self.assertEqual(rep_dis['status'], 'ok_with_warnings')
         self.assertEqual(verify_bundle(out_dis)['status'], 'pass')
         tscn_dis = (out_dis / 'effect.tscn').read_text(encoding='utf-8')
-        self.assertIn('visible = false\n', tscn_dis)
+        self.assertNotIn('visible = false', tscn_dis)
+        self.assertNotIn('draw_passes = 0', tscn_dis)
         self.assertIn('emitting = false\n', tscn_dis)
         self.assertNotIn('QuadMesh', tscn_dis)
         self.assertNotIn('draw_pass_1', tscn_dis)
+
+    def test_disabled_emission_module_zeros_rate_and_bursts_without_hiding_children(self):
+        tex_guid = self._write_asset('Tex/cont.png', _png_bytes(radial_alpha=True))
+        mat_yaml = (
+            '--- !u!21 &2100000\nMaterial:\n'
+            '  m_Shader: {fileID: 10753, guid: 0000000000000000f000000000000000, type: 0}\n'
+            '  m_SavedProperties:\n'
+            f'    m_TexEnvs:\n    - _MainTex:\n        m_Texture: {{fileID: 2800000, guid: {tex_guid}, type: 3}}\n'
+            '    m_Floats:\n    - _SrcBlend: 5\n    - _DstBlend: 1\n    m_Colors: []\n'
+        )
+        mat_guid = self._write_asset('Mats/Cont.mat', mat_yaml)
+        container_prefab = (
+            '%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n'
+            '--- !u!1 &10\nGameObject:\n  m_Name: Container\n  m_IsActive: 1\n'
+            '--- !u!4 &11\nTransform:\n  m_GameObject: {fileID: 10}\n  m_LocalPosition: {x: 0, y: 0, z: 0}\n'
+            '  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}\n  m_LocalScale: {x: 1, y: 1, z: 1}\n  m_Father: {fileID: 0}\n'
+            '--- !u!198 &12\nParticleSystem:\n  m_GameObject: {fileID: 10}\n  randomSeed: 77\n  autoRandomSeed: 0\n'
+            '  lengthInSec: 5.0\n  looping: 1\n  playOnAwake: 1\n'
+            '  InitialModule:\n    enabled: 1\n    startLifetime: {scalar: 2.0}\n    startSpeed: {scalar: 5.0}\n'
+            '    startSize: {scalar: 1.0}\n    startColor: {minMaxState: 0, maxColor: {r: 1, g: 1, b: 1, a: 1}}\n'
+            '  EmissionModule:\n    enabled: 0\n    rateOverTime: {scalar: 10}\n'
+            '    m_Bursts:\n    - {time: 0, countCurve: {scalar: 12}, cycleCount: 1, repeatInterval: 0.1, probability: 1}\n'
+            '  ShapeModule:\n    enabled: 1\n    type: 4\n    radius: {value: 1.0}\n    angle: 25\n'
+            '--- !u!199 &13\nParticleSystemRenderer:\n  m_GameObject: {fileID: 10}\n'
+            '  m_Enabled: 1\n  m_RenderMode: 0\n  m_Materials: []\n'
+        )
+        self._write_asset('Prefabs/ContainerDisabledEm.prefab', container_prefab, 'PrefabImporter')
+        out = self.root / 'out_disabled_em'
+        rep = convert(self.assets / 'Prefabs/ContainerDisabledEm.prefab', self.assets, out, name='ContainerTest')
+        self.assertEqual(rep['status'], 'ok_with_warnings')
+        self.assertEqual(verify_bundle(out)['status'], 'pass')
+        ir = json.loads((out / 'ir.json').read_bytes())
+        em = ir['layers'][0]['emission']
+        self.assertEqual(em['rate_per_s'], 0.0)
+        self.assertEqual(em['bursts'], [])
+        self.assertFalse(em['play_on_awake'])
+        self.assertFalse(em['enabled'])
+        tscn = (out / 'effect.tscn').read_text(encoding='utf-8')
+        self.assertNotIn('visible = false', tscn)
+        self.assertNotIn('draw_pass_1', tscn)
+        self.assertIn('emitting = false\n', tscn)
+
+    def test_cutoff_gated_by_alpha_clip_and_alpha_override_toggle(self):
+        tex_blue = self._write_asset('Tex/blue_ring.png', _png_bytes(radial_alpha=True, color=(10, 200, 255, 255)))
+        tex_mask = self._write_asset('Tex/extra_mask.png', _png_bytes(radial_alpha=True))
+
+        # 1. URP material with _AlphaClip: 0 and dormant _Cutoff: 0.5 -> dissolve MUST remain 0.0 (stays unity!)
+        mat_no_clip = (
+            '--- !u!21 &2100000\nMaterial:\n'
+            '  m_Shader: {fileID: 10753, guid: 0000000000000000f000000000000000, type: 0}\n'
+            '  m_SavedProperties:\n'
+            f'    m_TexEnvs:\n    - _BaseMap:\n        m_Texture: {{fileID: 2800000, guid: {tex_blue}, type: 3}}\n'
+            '    m_Floats:\n    - _SrcBlend: 5\n    - _DstBlend: 1\n    - _AlphaClip: 0\n    - _Cutoff: 0.5\n'
+            '    m_Colors: []\n'
+        )
+        m_noclip = self._write_asset('Mats/NoClip.mat', mat_no_clip)
+        self._write_asset('Prefabs/NoClip.prefab', _base_prefab(m_noclip), 'PrefabImporter')
+        out_noclip = self.root / 'out_noclip'
+        rep_noclip = convert(self.assets / 'Prefabs/NoClip.prefab', self.assets, out_noclip, name='NoClipTest')
+        self.assertEqual(rep_noclip['status'], 'converted')
+        ir_noclip = json.loads((out_noclip / 'ir.json').read_bytes())
+        mat0 = ir_noclip['layers'][0]['appearance']['material']
+        self.assertEqual(mat0['pattern'], 'unity')
+        self.assertEqual(mat0.get('dissolve', 0.0), 0.0)
+
+        # 2. URP material with _AlphaClip: 1 and _Cutoff: 0.25 -> preserves dissolve = 0.25
+        mat_clip = (
+            '--- !u!21 &2100000\nMaterial:\n'
+            '  m_Shader: {fileID: 10753, guid: 0000000000000000f000000000000000, type: 0}\n'
+            '  m_SavedProperties:\n'
+            f'    m_TexEnvs:\n    - _BaseMap:\n        m_Texture: {{fileID: 2800000, guid: {tex_blue}, type: 3}}\n'
+            '    m_Floats:\n    - _SrcBlend: 5\n    - _DstBlend: 1\n    - _AlphaClip: 1\n    - _Cutoff: 0.25\n'
+            '    m_Colors: []\n'
+        )
+        m_clip = self._write_asset('Mats/Clip.mat', mat_clip)
+        self._write_asset('Prefabs/Clip.prefab', _base_prefab(m_clip), 'PrefabImporter')
+        out_clip = self.root / 'out_clip'
+        rep_clip = convert(self.assets / 'Prefabs/Clip.prefab', self.assets, out_clip, name='ClipTest')
+        self.assertEqual(rep_clip['status'], 'ok_with_warnings')
+        ir_clip = json.loads((out_clip / 'ir.json').read_bytes())
+        self.assertAlmostEqual(ir_clip['layers'][0]['appearance']['material']['dissolve'], 0.25)
+
+        # 3. _UseAlphaOverride: 0 disables alpha_override_enabled even when _AlphaOverride slot is bound
+        sh_uber = self._write_asset('Shaders/UberMaskToggle.shader', 'Shader "Custom/Uber" { SubShader { Blend SrcAlpha One } }', 'ShaderImporter')
+        mat_ao_off = (
+            '--- !u!21 &2100000\nMaterial:\n'
+            f'  m_Shader: {{fileID: 4800000, guid: {sh_uber}, type: 3}}\n'
+            '  m_SavedProperties:\n'
+            '    m_TexEnvs:\n'
+            f'    - _MainTex:\n        m_Texture: {{fileID: 2800000, guid: {tex_blue}, type: 3}}\n'
+            f'    - _DetailNoise:\n        m_Texture: {{fileID: 2800000, guid: {tex_mask}, type: 3}}\n'
+            f'    - _AlphaOverride:\n        m_Texture: {{fileID: 2800000, guid: {tex_mask}, type: 3}}\n'
+            '    m_Floats:\n    - _UseAlphaOverride: 0\n    - _UseDissolve: 0\n    - _Dissolve: 0.8\n'
+            '    m_Colors: []\n'
+        )
+        m_ao = self._write_asset('Mats/AOOff.mat', mat_ao_off)
+        self._write_asset('Prefabs/AOOff.prefab', _base_prefab(m_ao), 'PrefabImporter')
+        out_ao = self.root / 'out_ao_off'
+        convert(self.assets / 'Prefabs/AOOff.prefab', self.assets, out_ao, name='AOOffTest')
+        ir_ao = json.loads((out_ao / 'ir.json').read_bytes())
+        mat_ao = ir_ao['layers'][0]['appearance']['material']
+        self.assertEqual(mat_ao['parameters']['alpha_override_enabled'], 0.0)
+        self.assertEqual(mat_ao['parameters']['dissolve_amount'], 0.0)
+        self.assertEqual(verify_bundle(out_ao)['status'], 'pass')
 
     def test_large_spritesheet_png_and_tiff_bmp_textures_convert_cleanly(self):
         # 4608 x 4608 solid-pattern PNG compresses to ~50 KB on disk while testing pixel area > 4096^2.
@@ -928,8 +1047,23 @@ class UnityReliableV11Tests(unittest.TestCase):
         fbx_guid = self._write_asset('Smoke/Plate.fbx', _make_synthetic_binary_fbx(version=7400, unit_scale_factor=1.0, radius_units=100.0), 'ModelImporter')
         self._write_asset('Smoke/Fbx.prefab', _base_prefab(m_add, render_mode=4, extra_renderer=f'  m_Mesh: {{fileID: 4300000, guid: {fbx_guid}, type: 3}}\n'), 'PrefabImporter')
 
-        # 6. None RenderMode (5) invisible emitter (no white quad)
-        self._write_asset('Smoke/NoneMode.prefab', _base_prefab(m_add, render_mode=5), 'PrefabImporter')
+        # 6. None RenderMode (5) parent with a visible child GPUParticles3D
+        none_child_prefab = _base_prefab(m_add, render_mode=5) + (
+            '--- !u!1 &20\nGameObject:\n  m_Name: ChildSpark\n  m_IsActive: 1\n'
+            '--- !u!4 &21\nTransform:\n  m_GameObject: {fileID: 20}\n  m_LocalPosition: {x: 0, y: 0, z: 0}\n'
+            '  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}\n  m_LocalScale: {x: 1, y: 1, z: 1}\n  m_Father: {fileID: 11}\n'
+            '--- !u!198 &22\nParticleSystem:\n  m_GameObject: {fileID: 20}\n  randomSeed: 77\n  autoRandomSeed: 0\n'
+            '  lengthInSec: 2.0\n  looping: 0\n  playOnAwake: 1\n'
+            '  InitialModule:\n    enabled: 1\n    startLifetime: {scalar: 1.0}\n    startSpeed: {scalar: 1.0}\n'
+            '    startSize: {scalar: 0.5}\n    startColor: {minMaxState: 0, maxColor: {r: 1, g: 1, b: 1, a: 1}}\n'
+            '  EmissionModule:\n    enabled: 1\n    rateOverTime: {scalar: 0}\n'
+            '    m_Bursts:\n    - {time: 0, countCurve: {scalar: 6}, cycleCount: 1, repeatInterval: 0.1, probability: 1}\n'
+            '  ShapeModule:\n    enabled: 1\n    type: 0\n    radius: {value: 0.3}\n'
+            '--- !u!199 &23\nParticleSystemRenderer:\n  m_GameObject: {fileID: 20}\n'
+            '  m_Enabled: 1\n  m_RenderMode: 0\n  m_Materials:\n'
+            f'  - {{fileID: 2100000, guid: {m_add}, type: 2}}\n'
+        )
+        self._write_asset('Smoke/NoneMode.prefab', none_child_prefab, 'PrefabImporter')
 
         for case in ('Add', 'Refract', 'Shield', 'Trail', 'Fbx', 'NoneMode'):
             rep = convert(self.assets / f'Smoke/{case}.prefab', self.assets, project / case, name=f'Smoke{case}')
@@ -972,7 +1106,9 @@ func _init():
     var s_none = load("res://NoneMode/effect.tscn").instantiate()
     root.add_child(s_none)
     var n_none = s_none.get_node("layer_0")
-    assert(n_none is GPUParticles3D and not n_none.visible and n_none.draw_pass_1 == null)
+    assert(n_none is GPUParticles3D and n_none.visible and not n_none.emitting and n_none.draw_pass_1 == null and n_none.material_override == null)
+    var n_child = s_none.get_node("layer_0/layer_1")
+    assert(n_child is GPUParticles3D and n_child.visible and n_child.is_visible_in_tree() and n_child.emitting and n_child.draw_pass_1 is QuadMesh)
 
     print("UNITY_RELIABLE_V11_GODOT_SMOKE_OK")
     quit()

@@ -52,6 +52,12 @@ _FRESNEL_TOGGLE_KEYS_FOLDED = {
 _ALPHA_OVERRIDE_TOGGLE_KEYS_FOLDED = {
     '_usealphaoverride', 'p_usealphaoverride', '_usemask', '_use_mask', '_enablemask',
 }
+_DISSOLVE_TOGGLE_KEYS_FOLDED = {
+    '_usedissolve', '_use_dissolve', '_dissolveenabled', '_dissolve_enabled',
+    '_enabledissolve', '_enable_dissolve', 'p_usedissolve',
+}
+_ALPHA_CLIP_KEYS = ('_AlphaClip', '_AlphaCutoffEnable', '_BUILTIN_AlphaClip')
+_CUTOFF_KEYS = ('_Cutoff', '_AlphaCutoff', '_Alpha_Clip_Threshold')
 _DEFAULT_PARTICLE_FILE_IDS = (10300, 10301, 10912)
 _DEFAULT_PARTICLE_PNG_CACHE: bytes | None = None
 _ALL_TEXTURE_ALIASES_FOLDED = {
@@ -736,8 +742,37 @@ class Assets:
             )
             has_fresnel = has_fresnel_prop or bool(shader_info and shader_info.get('has_fresnel'))
 
+        # Respect explicit dissolve, alpha-clip, and alpha-override toggles.
+        alpha_clip_enabled = (
+            '_alphatest_on' in keywords
+            or any(_finite_num(nums.get(k), 0.0) > 0.5 for k in _ALPHA_CLIP_KEYS)
+        )
+        dissolve_disabled = any(
+            str(k).casefold() in _DISSOLVE_TOGGLE_KEYS_FOLDED and _finite_num(v, 0.0) <= 0.5
+            for k, v in nums.items()
+        )
+        alpha_override_disabled = any(
+            str(k).casefold() in _ALPHA_OVERRIDE_TOGGLE_KEYS_FOLDED and _finite_num(v, 0.0) <= 0.5
+            for k, v in nums.items()
+        )
+        if dissolve_disabled:
+            mapped_props.pop('dissolve_amount', None)
+        elif 'dissolve_amount' not in mapped_props and alpha_clip_enabled:
+            for ck in _CUTOFF_KEYS:
+                if ck in nums:
+                    cval = max(0.0, min(1.0, _finite_num(nums[ck], 0.0)))
+                    if cval > 0.0:
+                        mapped_props['dissolve_amount'] = cval
+                    break
+        if alpha_override_disabled:
+            mapped_props['alpha_override_enabled'] = 0.0
+
         # Auto-select uberfxsg whenever a non-refraction material uses multi-slot textures or multi-slot features.
-        has_multi_slot_textures = any(slot in slot_envs for slot in ('detail_noise', 'alpha_override', 'flow'))
+        active_extra_slots = [
+            slot for slot in ('detail_noise', 'alpha_override', 'flow')
+            if slot in slot_envs and not (slot == 'alpha_override' and alpha_override_disabled)
+        ]
+        has_multi_slot_textures = bool(active_extra_slots)
         has_multi_slot_params = any(
             k in mapped_props for k in (
                 'detail_scroll_speed', 'alpha_override_scroll_speed', 'dissolve_fade_range',
@@ -799,12 +834,10 @@ class Assets:
                 loss('No recognized main texture slot', 'external_resource')
 
         # Stage secondary texture slots for uberfxsg and refraction materials.
-        alpha_override_disabled = any(
-            str(k).casefold() in _ALPHA_OVERRIDE_TOGGLE_KEYS_FOLDED and _finite_num(v, 0.0) <= 0.5
-            for k, v in nums.items()
-        )
         if use_uberfx or is_refraction:
             for slot in ('detail_noise', 'alpha_override', 'flow'):
+                if slot == 'alpha_override' and alpha_override_disabled:
+                    continue
                 env = slot_envs.get(slot)
                 if env:
                     self.texture(profile, env['m_Texture'], loss, slot)
@@ -938,10 +971,11 @@ class Assets:
             ss = mapped_props['scroll_speed']
             if tuple(ss) != (0.0, 0.0):
                 profile['uv_scroll'] = [_finite_num(ss[0], 0.0), _finite_num(ss[1], 0.0)]
-        if '_Dissolve' in nums and 'dissolve' not in profile:
-            profile['dissolve'] = max(0.0, min(1.0, _finite_num(nums['_Dissolve'], 0.0)))
-        elif 'dissolve_amount' in mapped_props and 'dissolve' not in profile and mapped_props['dissolve_amount'] > 0:
-            profile['dissolve'] = max(0.0, min(1.0, _finite_num(mapped_props['dissolve_amount'], 0.0)))
+        if not dissolve_disabled:
+            if '_Dissolve' in nums and 'dissolve' not in profile:
+                profile['dissolve'] = max(0.0, min(1.0, _finite_num(nums['_Dissolve'], 0.0)))
+            elif 'dissolve_amount' in mapped_props and 'dissolve' not in profile and mapped_props['dissolve_amount'] > 0:
+                profile['dissolve'] = max(0.0, min(1.0, _finite_num(mapped_props['dissolve_amount'], 0.0)))
         if any(nums.get(k) for k in ('_SoftParticlesEnabled', '_CameraFadingEnabled',
                                      '_AlphaClip', '_FlipbookBlending', '_ColorMode')):
             loss('Material requires additional shader features', 'unsupported_module')

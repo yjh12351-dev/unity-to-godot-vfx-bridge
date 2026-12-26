@@ -34,7 +34,7 @@ PROPERTY_ALIASES: dict[str, tuple[str, ...]] = {
     "dissolve_fade_range": ("p_Disolve_Fade_Range", "p_Dissolve_Fade_Range", "_DissolveFadeRange"),
     "dissolve_amount": (
         "p_DisolveAmount", "p_DissolveAmount", "_Dissolve", "_DissolveAmount",
-        "_Cutoff", "_AlphaCutoff", "_DissolveProgress",
+        "_DissolveProgress",
     ),
     "dissolve_softness": (
         "p_DisolveSoftness", "p_DissolveSoftness", "_DissolveSoftness",
@@ -211,6 +211,10 @@ def normalize_uberfx_material(
     else:
         params.setdefault("dissolve_dynamic", 0.0)
         params.setdefault("custom_data_dissolve", 0.0)
+    # Unity Uber shaders often store max dissolve 1.0 for lifetime/custom-data ramp;
+    # clamp initial static dissolve to 0.0 so the particle dissolves over life rather than vanishing at t=0.
+    if _finite_number(params.get("dissolve_dynamic")) > 0.5 and _finite_number(params.get("dissolve_amount")) >= 0.99:
+        params["dissolve_amount"] = 0.0
     if result.get("alpha_override"):
         params.setdefault("alpha_override_enabled", 1.0)
     else:
